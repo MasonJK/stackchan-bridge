@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "106",
   "name": "Stack-chan Conversation Bridge (Prototype)",
   "version": "0.1.0",
-  "description": "Transmit selected ChatGPT tab activity states to a local Stack-chan bridge, without transmitting message text.",
-  "permissions": ["activeTab", "tabs", "storage"],
+  "description": "Send activity from a selected ChatGPT Web conversation to a local Stack-chan Bridge.",
+  "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": ["http://127.0.0.1:8765/*"],
-  "background": { "service_worker": "worker.js" },
-  "content_scripts": [{"matches": ["https://chatgpt.com/*"], "js": ["content.js"], "run_at": "document_idle"}],
+  "background": {"service_worker": "worker.js"},
   "action": {"default_title": "Stack-chan Bridge", "default_popup": "popup.html"}
 }

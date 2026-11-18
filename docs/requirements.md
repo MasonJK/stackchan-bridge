@@ -10,12 +10,12 @@ A user explicitly connects one supported AI conversation to a robot. The robot e
 
 ## v0.1 acceptance criteria
 
-1. One active target identified by `(provider, conversation_id)`; changing the target resets the preview.
+1. One active target identified by `(provider, conversation_id)`; selecting or changing a target shows UNKNOWN until the first event.
 2. Events for other target IDs or providers are ignored.
-3. The preview responds to IDLE / THINKING / RESPONDING / WAITING_USER / ERROR with visibly distinct behaviors.
+3. The preview responds to IDLE / THINKING / RESPONDING / WAITING_USER / UNKNOWN / ERROR with visibly distinct behaviors.
 4. The API and WebSocket work without an external account, LLM key, or K151 hardware.
-5. A Chrome extension may send **heuristic** ChatGPT Web activity labels; no chat message bodies sent or saved.
-6. Tests verify target isolation and event validation.
+5. A Chrome extension may send **heuristic** ChatGPT Web activity labels; detection uses browser UI structure without reading message text, cookies, or authentication tokens.
+6. Tests verify target and browser-document isolation, fallback states, and event validation.
 7. Code is version controlled with GitHub CI and reviewable changes.
 
 ## Non-goals

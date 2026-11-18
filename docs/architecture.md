@@ -1,42 +1,40 @@
 # Architecture
 
 ```mermaid
-flowchart TD
-    A[ChatGPT Web browser tab] --> B[Chrome extension UI state observer]
-    C[Codex desktop events - future] --> D[Codex adapter - future]
-    E[Claude Code hooks - future] --> F[Claude adapter - future]
-    B --> G[FastAPI local event broker]
-    D --> G
-    F --> G
-    H[Explicit target selector] --> G
-    G --> I[Conversation filter + state manager]
-    I --> J[WebSocket fanout]
-    J --> K[2D robot simulator]
-    J -. Future .-> L[K151 robot adapter via authenticated connection]
+flowchart LR
+    A[Selected ChatGPT Web document] --> B[Chrome adapter]
+    C[Future desktop connectors] -.-> D[FastAPI bridge]
+    B --> D
+    D --> E[Target filter and activity state]
+    E --> F[Robot command]
+    F --> G[Local WebSocket]
+    G --> H[Browser simulator]
+    G -.-> I[Future Stack-chan K151 adapter]
 ```
 
-## Why not connect by ChatGPT ID alone?
+## Conversation connector
 
-The public URL identifies a conversation, but does not grant access to its live typing/reasoning/rendering events. Therefore **identification** and **event observation** are separate: a selected target must have a working event-producing adapter.
+A conversation key is a provider and a conversation ID. The Chrome popup gets explicit access to one tab through Chrome's `activeTab` permission. The adapter binds the selection to the main document of that tab and creates a UUID for that observation. Reloading or navigating away ends the observation. Another tab, including a duplicate of the selected conversation, needs its own explicit selection.
 
-## State semantics
+The ChatGPT adapter watches known browser controls and answer markup. It uses element presence, layout visibility, and local assistant element identity to distinguish new answer markup from history. It reads no message strings and sends no page URLs, titles, cookies, or tokens. A copied ID selects a target but does not start an observation.
 
-- `IDLE`: default/disconnected posture; not a claim about model activity.
-- `THINKING`: a prompt was submitted or the assistant is busy, but streaming output has not yet been observed.
-- `RESPONDING`: visible answer output or a compatible source event suggests a response is being emitted.
-- `WAITING_USER`: the last observed activity ended, and the user can respond.
-- `ERROR`: an adapter detected an error.
+## Agent Bridge Server
 
-The prototype does **not** read internal model reasoning. Chrome UI signal timing is approximate. For example, a visible Stop button is an indicator of generation, not proof of a particular inference stage.
+The bridge checks both parts of the conversation key. When a source selects a target with an `observation_id`, matching events must include that ID. Reselecting the same conversation issues a different ID, so late events from the previous selection are ignored. This UUID correlates events and is not an authentication credential. Local API producers that omit it can still publish events to their own unbound selections.
 
-## State machine and arbitration
+| State | Meaning |
+| --- | --- |
+| `IDLE` | Selection cleared or source explicitly reports idle |
+| `THINKING` | A recognized busy control is visible and new answer markup has not been observed |
+| `RESPONDING` | New answer markup appeared during a recognized busy interval |
+| `WAITING_USER` | A recognized ready control and composer are visible after the busy control disappears, or on initial observation |
+| `UNKNOWN` | Awaiting observations, unsupported UI, selected document left, or stale activity |
+| `ERROR` | An adapter explicitly reports an error |
 
-Exactly one `(provider, conversation_id)` is selected. Events for any other pair are rejected. Sources may implement their own event-to-state mapping and confidence levels in later versions. A watchdog for stale sessions, active-tab priority, and adapter timestamps should be added before production deployment.
+Events are normalized by the connector. State labels do not describe internal reasoning. The extension sends changes and a heartbeat every five seconds. When an observation is silent for 25 seconds, the server moves it to `UNKNOWN` on the next watchdog check. A fresh event from the same observation can recover after temporary throttling. WebSockets deliver a snapshot on connect and updated snapshots as state changes. Slow clients receive the latest snapshot.
 
-## Output abstraction
+## Robot controller
 
-A simulator receives WebSocket snapshots. Future physical adapter maps states to deterministic, bounded K151 expressions and 2-DOF pan/tilt gestures. High-level states should not contain servo angles; the hardware adapter owns movement limits and safety.
+The server maps each state to an `expression` and a head gesture. The `motion` object contains `pan_degrees`, `tilt_degrees`, `move_ms`, and `repeat_ms`. The angles are gesture amplitudes. A zero repeat interval plays the gesture once. A zero movement duration holds center. The browser adapter consumes the command through `apply(command)` and interpolates both axes while updating the expression. Reduced-motion preferences suppress the gesture.
 
-## Security boundary
-
-The current API is **loopback-only, unauthenticated**. It must never be exposed directly on a public network. Authenticated Wi-Fi connectivity, per-device pairing, request signing/rate limits, and deliberate permissions are future work. Identifiers are *not* bearer tokens.
+The same command can drive a future hardware adapter, which will own angle calibration, motor limits, and stopping. The supplied launcher binds to loopback. The server rejects nonlocal Host headers and WebSockets from unrelated browser origins. Local clients can still control it without authentication.

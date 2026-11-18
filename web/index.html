@@ -13,27 +13,31 @@
     .panel { background:white; border:1px solid #e2e6eb; border-radius:18px; padding:22px; box-shadow:0 8px 30px #1a24310a; }
     .robot-zone { text-align:center; padding:25px 15px; background:#edf1f6; border-radius:14px; }
     svg.robot { width:min(100%,280px); height:auto; overflow:visible; }
-    .head { transform-origin: 150px 113px; } .eye { fill:#203249; }
-    .eye-close,.mouth-open,.question { opacity:0; }
-    .state-idle .eye-open,.state-waiting .eye-open,.state-thinking .eye-open { opacity:1; }
-    .state-thinking .head { animation:thinking 2.7s ease-in-out infinite; }
-    .state-responding .head { animation:responding 1.15s ease-in-out infinite; }
-    .state-waiting .head { animation:waiting 3.2s ease-in-out infinite; }
-    .state-idle .head { animation:idle 5s ease-in-out infinite; }
-    .state-error .head { animation:error .42s ease-in-out 3; }
-    .state-responding .mouth-closed { opacity:0; } .state-responding .mouth-open { opacity:1; }
-    .state-thinking .question { opacity:1; }
-    .state-idle .eye-close { animation:blink 6s linear infinite; }
-    @keyframes blink { 0%,94%,98%,100%{opacity:0} 95%,97%{opacity:1} }
-    @keyframes thinking {0%,100%{transform:translateX(-9px) skewY(-4deg)} 50%{transform:translateX(9px) skewY(4deg)} }
-    @keyframes responding {0%,100%{transform:translateY(-3px)} 50%{transform:translateY(7px)}}
-    @keyframes waiting {0%,100%{transform:translateX(0px)} 50%{transform:translateX(5px)}}
-    @keyframes idle {0%,100%{transform:translateX(0px)} 50%{transform:translateX(2px)}}
-    @keyframes error {0%,100%{transform:translateX(0)} 40%{transform:translateX(-8px)} 70%{transform:translateX(8px)}}
+    .head { transform-origin: 150px 175px; }
+    .eye { fill:#203249; }
+    .eye-close,.mouth-open,.question,.mouth-uncertain { opacity:0; }
+    [data-expression="speaking"] .mouth-closed,
+    [data-expression="uncertain"] .mouth-closed,
+    [data-expression="startled"] .mouth-closed { opacity:0; }
+    [data-expression="speaking"] .mouth-open,
+    [data-expression="thoughtful"] .question,
+    [data-expression="uncertain"] .mouth-uncertain,
+    [data-expression="startled"] .mouth-open { opacity:1; }
+    [data-expression="attentive"] .eye-open { transform:scaleY(1.15); transform-box:fill-box; transform-origin:center; }
+    [data-expression="startled"] .eye-open { transform:scale(1.2); transform-box:fill-box; transform-origin:center; }
+    [data-expression="uncertain"] .eye-open { opacity:.65; }
+    [data-expression="neutral"] .eye-open { animation:blink-open 6s linear infinite; }
+    [data-expression="neutral"] .eye-close { animation:blink-closed 6s linear infinite; }
+    @keyframes blink-open { 0%,94%,98%,100%{opacity:1} 95%,97%{opacity:0} }
+    @keyframes blink-closed { 0%,94%,98%,100%{opacity:0} 95%,97%{opacity:1} }
+    @media(prefers-reduced-motion:reduce) {
+      [data-expression="neutral"] .eye-open,[data-expression="neutral"] .eye-close { animation:none; }
+    }
     .pill { display:inline-block; background:#e8efff; color:#1d4e9d; border-radius:30px; font-weight:650; font-size:13px; padding:6px 12px; }
     label { display:block; font-size:13px; font-weight:650; color:#445269; margin:16px 0 6px; }
     input,select,button { font:inherit; } input,select { padding:10px; width:100%; border:1px solid #cfd7df; border-radius:9px; background:white; }
     button { padding:10px 13px; border:0; border-radius:9px; background:#246be8; color:white; cursor:pointer; }
+    button:disabled { opacity:.6; cursor:default; }
     button.secondary { background:#e9edf4; color:#26394d; }
     button:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid #1767df; outline-offset:2px; }
     .buttons { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
@@ -49,7 +53,7 @@
   <p class="subtitle">선택한 대화의 활동 상태를 로봇 행동으로 변환하는 로컬 프로토타입. 실제 K151 연결은 아직 구현되지 않았어.</p>
   <div class="layout">
     <section class="panel">
-      <div class="robot-zone state-idle" id="robot">
+      <div class="robot-zone" data-expression="neutral" id="robot">
         <svg class="robot" viewBox="0 0 300 290" role="img" aria-label="Two-axis robot face demo">
           <ellipse cx="150" cy="269" rx="80" ry="12" fill="#bfc8d5" opacity=".5"/>
           <rect x="94" y="209" width="112" height="47" rx="25" fill="#d0d6df" stroke="#9ba8b6" stroke-width="3" />
@@ -61,13 +65,14 @@
             <ellipse class="eye eye-open" cx="193" cy="111" rx="14" ry="21" />
             <path class="eye-close" d="M91 111 Q109 121 126 111 M175 111 Q193 121 210 111" stroke="#203249" stroke-width="6" stroke-linecap="round" fill="none" />
             <path class="mouth-closed" d="M125 149 Q150 165 176 149" fill="none" stroke="#203249" stroke-width="5" stroke-linecap="round" />
+            <path class="mouth-uncertain" d="M134 151 H167" stroke="#203249" stroke-width="5" stroke-linecap="round" />
             <ellipse class="mouth-open" cx="151" cy="149" rx="10" ry="13" fill="#203249" />
             <text class="question" x="236" y="45" font-size="33" fill="#516783">?</text>
           </g>
         </svg>
       </div>
-      <p><span class="pill" id="state">IDLE</span> <span class="tiny" id="connection">서버 연결 중...</span></p>
-      <p id="behavior">로봇이 정면을 바라보며 기다려.</p>
+      <p><span class="pill" id="state" aria-live="polite">UNKNOWN</span> <span class="tiny" id="connection">서버 연결 중...</span></p>
+      <p id="behavior">로컬 서버의 상태를 기다리는 중</p>
       <p class="tiny">이 화면은 2D 모의 동작이며 실제 모터 각도 및 성능을 검증하지 않아.</p>
     </section>
     <section class="panel">
@@ -79,60 +84,12 @@
       <p class="tiny" id="target">현재 선택: 없음</p>
       <hr style="border:0;border-top:1px solid #edf0f3;margin:22px 0"/>
       <h2 style="font-size:1.1rem">상태 수동 테스트</h2>
-      <p class="tiny">선택한 대화가 없을 때는 자동으로 demo 대화를 생성해.</p>
-      <div class="row"><select id="testState"><option>IDLE</option><option>THINKING</option><option>RESPONDING</option><option>WAITING_USER</option><option>ERROR</option></select><button id="send">상태 보내기</button></div>
+      <p class="tiny">선택한 대화가 없을 때 데모를 시작해. 실제 대화가 연결되어 있으면 테스트를 실행할 수 없어.</p>
+      <div class="row"><select id="testState"><option>IDLE</option><option>THINKING</option><option>RESPONDING</option><option>WAITING_USER</option><option>UNKNOWN</option><option>ERROR</option></select><button id="send">상태 보내기</button></div>
       <p id="notice" role="status"></p>
       <p class="tiny">서버는 <code>127.0.0.1:8765</code>에만 바인딩되며 채팅 내용은 저장하지 않아.</p>
     </section>
   </div>
-  <script>
-    const $ = id => document.getElementById(id);
-    const labels = {
-      IDLE: '정면을 바라보며 조용히 대기',
-      THINKING: 'AI가 처리 중 — 천천히 좌우를 살핌',
-      RESPONDING: 'AI가 답변 중 — 고개를 끄덕이고 말하는 표정',
-      WAITING_USER: '다음 사용자 입력을 기다림',
-      ERROR: '오류 — 놀라거나 당황한 반응'
-    };
-    let snapshot = {state:'IDLE', target:null};
-    function update(x) {
-      snapshot=x;
-      $('robot').className='robot-zone state-'+x.state.toLowerCase().replace('_user','');
-      // WAITING_USER uses the 'waiting' CSS class.
-      if(x.state==='WAITING_USER') $('robot').className='robot-zone state-waiting';
-      $('state').textContent=x.state;
-      $('behavior').textContent=labels[x.state]||x.state;
-      $('target').textContent=x.target ? '현재 선택: '+x.target.provider+' / '+x.target.conversation_id : '현재 선택: 없음';
-    }
-    async function request(path, method='GET', payload=null) {
-      const res=await fetch(path,{method,headers:payload?{'Content-Type':'application/json'}:{},body:payload?JSON.stringify(payload):undefined});
-      if(!res.ok) throw new Error('HTTP '+res.status);
-      return res.json();
-    }
-    $('select').onclick=async()=>{
-      try {
-        const u=new URL($('url').value.trim());
-        const match=u.hostname==='chatgpt.com' && u.pathname.match(/^\/c\/([a-zA-Z0-9-]+)\/?$/);
-        if(!match) throw new Error('ChatGPT /c/ 형식의 URL만 지원해.');
-        update(await request('/api/target','POST',{provider:'chatgpt_web',conversation_id:match[1]}));
-        $('notice').textContent='채팅을 선택했어. 웹 자동 감지에는 Chrome 확장 프로그램이 필요해.';
-      } catch(e) {$('notice').textContent=e.message;}
-    };
-    $('disconnect').onclick=async()=>{try{update(await request('/api/target','DELETE'));$('notice').textContent='연결 해제 완료';}catch(e){$('notice').textContent=e.message;}};
-    $('send').onclick=async()=>{
-      try{
-        if(!snapshot.target) update(await request('/api/target','POST',{provider:'demo',conversation_id:'demo'}));
-        const reply=await request('/api/events','POST',{...snapshot.target,state:$('testState').value});
-        update(reply);$('notice').textContent=reply.accepted?'테스트 이벤트 전송 완료':'선택된 채팅과 일치하지 않는 이벤트야';
-      } catch(e){$('notice').textContent=e.message;}
-    };
-    function websocket(){
-      const ws=new WebSocket('ws://'+location.host+'/ws/state');
-      ws.onopen=()=>{$('connection').textContent='로컬 서버 연결됨';};
-      ws.onmessage=e=>{try{update(JSON.parse(e.data));}catch(_){}};
-      ws.onclose=()=>{$('connection').textContent='연결 끊김';setTimeout(websocket,2200);};
-    }
-    websocket();
-  </script>
+  <script type="module" src="/simulator.js"></script>
 </body>
 </html>
