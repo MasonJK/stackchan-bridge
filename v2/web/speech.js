@@ -16,6 +16,24 @@ export class BrowserSpeech {
     return Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
   }
 
+  get voices() {
+    return this.canSpeak ? window.speechSynthesis.getVoices() : [];
+  }
+
+  onVoicesChanged(listener) {
+    if (this.canSpeak) window.speechSynthesis.addEventListener('voiceschanged', listener);
+  }
+
+  voiceFor(text, language, preferredVoice) {
+    const locale = /[가-힣]/.test(text) ? 'ko-KR' : language;
+    const voices = this.voices;
+    const prefix = locale.toLowerCase().split('-')[0];
+    const voice = (preferredVoice && voices.find(candidate => candidate.voiceURI === preferredVoice)) ||
+      voices.find(candidate => candidate.lang.toLowerCase() === locale.toLowerCase()) ||
+      voices.find(candidate => candidate.lang.toLowerCase().split('-')[0] === prefix);
+    return {voice, language: voice?.lang ?? locale};
+  }
+
   listen({language, signal, onTranscript, onTranscribing}) {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const recognition = new Recognition();
@@ -93,14 +111,10 @@ export class BrowserSpeech {
     return {finish, result};
   }
 
-  speak(text, {language, signal, onStart}) {
+  speak(text, {voice, language, signal, onStart}) {
     const synthesis = window.speechSynthesis;
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = /[가-힣]/.test(text) ? 'ko-KR' : language;
-    const voices = synthesis.getVoices();
-    const prefix = utterance.lang.split('-')[0].toLowerCase();
-    const voice = voices.find(candidate => candidate.lang.toLowerCase() === utterance.lang.toLowerCase()) ??
-      voices.find(candidate => candidate.lang.toLowerCase().split('-')[0] === prefix);
+    utterance.lang = language;
     if (voice) utterance.voice = voice;
     utterance.rate = 1;
 

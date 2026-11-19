@@ -1,5 +1,5 @@
 const transitions = {
-  IDLE: ['LISTENING', 'GENERATING'],
+  IDLE: ['LISTENING', 'GENERATING', 'SPEAKING', 'ERROR'],
   LISTENING: ['TRANSCRIBING', 'IDLE', 'ERROR'],
   TRANSCRIBING: ['GENERATING', 'IDLE', 'ERROR'],
   GENERATING: ['SPEAKING', 'IDLE', 'ERROR'],
@@ -31,7 +31,7 @@ export class Interaction {
   }
 
   move(operation, state) {
-    if (this.isCurrent(operation)) this.#change(state);
+    if (this.isCurrent(operation) && this.state !== state) this.#change(state);
   }
 
   finish(operation) {
@@ -54,8 +54,7 @@ export class Interaction {
   }
 
   #change(state, error = '') {
-    if (state === this.state) return;
-    if (!transitions[this.state].includes(state)) {
+    if (state !== this.state && !transitions[this.state].includes(state)) {
       throw new Error(`Invalid interaction transition ${this.state} → ${state}`);
     }
     this.state = state;

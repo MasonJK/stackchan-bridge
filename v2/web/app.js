@@ -2,6 +2,7 @@ import {BehaviorRenderer} from './behavior.js';
 import {Conversation} from './conversation.js';
 import {Interaction} from './interaction.js';
 import {BrowserSpeech} from './speech.js';
+import {VoicePicker} from './voice-picker.js';
 
 const byId = id => document.getElementById(id);
 const input = byId('input');
@@ -16,12 +17,15 @@ const errorBox = byId('error');
 const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
 const speech = new BrowserSpeech();
+const voiceSelect = byId('voice');
+const voicePreview = byId('voice-preview');
+const voicePicker = new VoicePicker(speech, voiceSelect, language, byId('current-voice'));
 const activities = {
   IDLE: '대화 대기 중',
   LISTENING: '마이크 입력을 듣는 중',
   TRANSCRIBING: '말한 내용을 글로 바꾸는 중',
   GENERATING: '답변을 만드는 중',
-  SPEAKING: '답변을 읽어주는 중',
+  SPEAKING: '음성을 재생하는 중',
   ERROR: '다시 시도할 수 있어요',
 };
 
@@ -70,6 +74,8 @@ function updateControls() {
   byId('send').disabled = interaction.busy || !input.value.trim();
   byId('stop').disabled = !interaction.busy;
   byId('clear').disabled = !hasHistory && !interaction.busy && !input.value;
+  voiceSelect.disabled = interaction.busy || !speech.canSpeak;
+  voicePreview.disabled = voiceSelect.disabled;
 }
 
 function restoreDraft(draft) {
@@ -88,6 +94,25 @@ function interrupt(keepDraft = true) {
   updateControls();
 }
 
+async function play(text, operation) {
+  const pronunciation = voicePicker.resolve(text);
+  playback = operation;
+  activity.textContent = '음성 재생 준비 중';
+  try {
+    await speech.speak(text, {
+      ...pronunciation,
+      signal: operation.signal,
+      onStart: () => {
+        if (!interaction.isCurrent(operation)) return;
+        voicePicker.showPlayback(pronunciation.voice);
+        interaction.move(operation, 'SPEAKING');
+      },
+    });
+  } finally {
+    if (playback === operation) playback = null;
+  }
+}
+
 async function submit(text, voiceOperation = null) {
   const content = text.trim();
   if (!content || (voiceOperation && !interaction.isCurrent(voiceOperation))) return;
@@ -104,13 +129,7 @@ async function submit(text, voiceOperation = null) {
     if (!interaction.isCurrent(operation)) return;
     pendingDraft = null;
     if (tts.checked && speech.canSpeak) {
-      playback = operation;
-      activity.textContent = '음성 재생 준비 중';
-      await speech.speak(reply, {
-        language: language.value,
-        signal: operation.signal,
-        onStart: () => interaction.move(operation, 'SPEAKING'),
-      });
+      await play(reply, operation);
     }
     interaction.finish(operation);
   } catch (error) {
@@ -118,7 +137,6 @@ async function submit(text, voiceOperation = null) {
     if (pendingDraft === draft) restoreDraft(draft);
     interaction.fail(operation, error.message || '대화를 계속할 수 없어요. 다시 시도해 주세요.');
   } finally {
-    if (playback === operation) playback = null;
     if (pendingDraft === draft) pendingDraft = null;
   }
 }
@@ -220,6 +238,16 @@ byId('clear').addEventListener('click', () => {
 tts.addEventListener('change', () => {
   if (!tts.checked && playback) interrupt();
 });
+voicePreview.addEventListener('click', async () => {
+  const operation = interaction.begin('IDLE');
+  if (!operation) return;
+  try {
+    await play(voicePicker.sample(), operation);
+    interaction.finish(operation);
+  } catch (error) {
+    interaction.fail(operation, error.message || '음성을 미리 듣지 못했어요.');
+  }
+});
 window.addEventListener('pagehide', () => interrupt(false));
 
 const voiceNotice = byId('voice-notice');
@@ -232,6 +260,7 @@ if (!speech.canSpeak) {
   unavailable.push('이 브라우저에서는 음성 재생을 사용할 수 없어요.');
   tts.checked = false;
   tts.disabled = true;
+  byId('voice-picker').hidden = true;
 }
 voiceNotice.textContent = unavailable.join(' ');
 voiceNotice.hidden = unavailable.length === 0;

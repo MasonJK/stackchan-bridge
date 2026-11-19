@@ -94,6 +94,12 @@
         </select>
         <label><input id="auto-send" type="checkbox"> 인식 후 바로 전송</label>
       </div>
+      <div class="settings voice-picker" id="voice-picker">
+        <label for="voice">재생 음성</label>
+        <select id="voice"><option value="">자동 선택</option></select>
+        <button id="voice-preview" class="quiet" type="button" disabled>미리 듣기</button>
+        <p id="current-voice" class="current-voice" aria-live="polite"></p>
+      </div>
       <p class="voice-notice" id="voice-notice" hidden></p>
     </section>
   </main>

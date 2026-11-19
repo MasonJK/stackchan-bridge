@@ -14,9 +14,12 @@ ROOT = Path(__file__).resolve().parents[2]
 BASE = "http://127.0.0.1:8766"
 SPEECH_FIXTURE = """
 (() => {
-  const koreanVoice = {lang: 'ko-KR', name: 'Korean'};
-  const englishVoice = {lang: 'en-US', name: 'English'};
-  const fixture = window.voiceFixture = {utterances: [], synthCancelled: 0};
+  const koreanVoice = {voiceURI: 'ko-default', lang: 'ko-KR', name: 'Korean'};
+  const englishVoice = {voiceURI: 'en-default', lang: 'en-US', name: 'English'};
+  const alternateVoice = {voiceURI: 'ko-alternate', lang: 'ko-KR', name: 'Alternate Korean'};
+  const fixture = window.voiceFixture = {
+    utterances: [], synthCancelled: 0, voices: [englishVoice, koreanVoice, alternateVoice],
+  };
   window.SpeechRecognition = class {
     start() { fixture.recognition = this; this.onstart(); }
     stop() { fixture.released = true; }
@@ -30,11 +33,13 @@ SPEECH_FIXTURE = """
   window.SpeechSynthesisUtterance = class {
     constructor(text) { this.text = text; }
   };
-  Object.defineProperty(window, 'speechSynthesis', {value: {
-    getVoices: () => [englishVoice, koreanVoice],
+  const synthesis = Object.assign(new EventTarget(), {
+    getVoices: () => fixture.voices,
     speak: utterance => fixture.utterances.push(utterance),
     cancel: () => { fixture.synthCancelled++; },
-  }});
+  });
+  fixture.updateVoices = () => synthesis.dispatchEvent(new Event('voiceschanged'));
+  Object.defineProperty(window, 'speechSynthesis', {value: synthesis});
 })();
 """
 NO_SPEECH = """
@@ -258,8 +263,56 @@ def test_text_works_without_browser_voice(page):
     open_simulator(page, NO_SPEECH)
     expect(page.locator("#mic")).to_be_disabled()
     expect(page.locator("#tts")).to_be_disabled()
+    expect(page.locator("#voice-picker")).to_be_hidden()
     expect(page.locator("#voice-notice")).to_contain_text("메시지를 입력")
     page.locator("#input").fill("텍스트로만 대화")
     page.locator("#send").click()
     expect(page.locator(".message.assistant")).to_contain_text("텍스트")
     expect(page.locator("#state")).to_have_text("IDLE")
+
+
+def test_choose_and_preview_voice_and_use_it_for_replies(page):
+    open_simulator(page)
+    voice = page.locator("#voice")
+    current = page.locator("#current-voice")
+    state = page.locator("#state")
+    expect(current).to_have_text("자동 선택 · Korean (ko-KR)")
+
+    page.evaluate("() => { voiceFixture.voices = []; voiceFixture.updateVoices(); }")
+    expect(current).to_contain_text("브라우저 기본 음성")
+    page.evaluate("""() => {
+      voiceFixture.voices.push({voiceURI: 'ko-alternate', lang: 'ko-KR', name: 'Alternate Korean'});
+      voiceFixture.updateVoices();
+    }""")
+    voice.select_option("ko-alternate")
+    expect(current).to_have_text("선택한 음성 · Alternate Korean (ko-KR)")
+
+    page.locator("#tts").uncheck()
+    page.locator("#voice-preview").click()
+    expect(state).to_have_text("IDLE")
+    expect(page.locator("#stop")).to_be_enabled()
+    assert page.evaluate("voiceFixture.utterances[0].voice.voiceURI") == "ko-alternate"
+    assert "스택찬" in page.evaluate("voiceFixture.utterances[0].text")
+    page.evaluate("voiceFixture.utterances[0].onstart()")
+    expect(state).to_have_text("SPEAKING")
+    expect(current).to_have_text("재생 음성 · Alternate Korean (ko-KR)")
+    page.locator("#stop").click()
+    expect(state).to_have_text("IDLE")
+    expect(page.locator(".message")).to_have_count(0)
+    assert page.evaluate("voiceFixture.synthCancelled") == 1
+
+    page.reload()
+    expect(voice).to_have_value("ko-alternate")
+    page.locator("#tts").check()
+    page.locator("#input").fill("선택한 음성으로 말해 줘")
+    page.locator("#send").click()
+    page.wait_for_function("() => voiceFixture.utterances.length === 1")
+    assert page.evaluate("voiceFixture.utterances[0].voice.voiceURI") == "ko-alternate"
+    page.evaluate("voiceFixture.utterances[0].onend()")
+    expect(page.locator("#voice-preview")).to_be_enabled()
+    page.locator("#voice-preview").click()
+    # Some engines finish a queued utterance without reporting that it started.
+    page.evaluate("voiceFixture.utterances[1].onend()")
+    expect(page.locator("#voice-preview")).to_be_enabled()
+    expect(state).to_have_text("IDLE")
+    expect(page.locator("#activity")).to_have_text("대화 대기 중")
