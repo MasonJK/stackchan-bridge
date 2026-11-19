@@ -7,6 +7,9 @@ const speechErrors = {
   'language-not-supported': '이 음성 언어를 브라우저에서 사용할 수 없어요.',
 };
 
+const LISTEN_TIMEOUT_MS = 45_000;
+const TRANSCRIBE_TIMEOUT_MS = 8_000;
+
 export function baseLanguage(locale) {
   return locale.toLowerCase().split('-')[0];
 }
@@ -55,12 +58,6 @@ export class BrowserSpeech {
     recognition.continuous = false;
     recognition.interimResults = true;
 
-    let started = false;
-    let stopping = false;
-    let settled = false;
-    let timer;
-    let finalText = '';
-
     function stopRecognition(method) {
       try {
         recognition[method]();
@@ -69,15 +66,15 @@ export class BrowserSpeech {
       }
     }
 
-    function finish() {
-      if (settled || stopping) return;
-      stopping = true;
-      onTranscribing();
-      if (started) stopRecognition('stop');
-    }
-
+    let finish;
     const result = new Promise((resolve, reject) => {
-      function settle(error) {
+      let started = false;
+      let stopRequested = false;
+      let awaitingResult = false;
+      let settled = false;
+      let timer;
+
+      function settle(error, text) {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
@@ -85,7 +82,7 @@ export class BrowserSpeech {
         recognition.onstart = recognition.onresult = recognition.onspeechend =
           recognition.onaudioend = recognition.onerror = recognition.onend = null;
         if (error) reject(error);
-        else resolve(finalText);
+        else resolve(text);
       }
 
       function abort() {
@@ -93,27 +90,52 @@ export class BrowserSpeech {
         stopRecognition('abort');
       }
 
+      function deadline(message, delay) {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          settle(new Error(message));
+          stopRecognition('abort');
+        }, delay);
+      }
+
+      function awaitTranscript() {
+        if (settled || awaitingResult) return;
+        awaitingResult = true;
+        onTranscribing();
+        deadline('음성 인식 결과가 도착하지 않았어요. 마이크 입력을 확인하고 다시 시도해 주세요.', TRANSCRIBE_TIMEOUT_MS);
+      }
+
+      finish = () => {
+        if (settled || stopRequested) return;
+        stopRequested = true;
+        awaitTranscript();
+        if (started) stopRecognition('stop');
+      };
+
       signal.addEventListener('abort', abort, {once: true});
       recognition.onstart = () => {
         started = true;
-        if (stopping) stopRecognition('stop');
+        if (stopRequested) stopRecognition('stop');
       };
-      recognition.onspeechend = onTranscribing;
-      recognition.onaudioend = onTranscribing;
+      recognition.onspeechend = awaitTranscript;
+      recognition.onaudioend = awaitTranscript;
       recognition.onresult = event => {
         const segments = Array.from(event.results);
-        finalText = segments.filter(segment => segment.isFinal)
+        const finalText = segments.filter(segment => segment.isFinal)
           .map(segment => segment[0].transcript).join(' ').trim();
-        onTranscript(segments.map(segment => segment[0].transcript).join(' ').trim());
+        if (finalText) {
+          // Push-to-talk uses one utterance. Its final result is enough to finish.
+          settle(null, finalText);
+          stopRecognition('abort');
+        } else {
+          onTranscript(segments.map(segment => segment[0].transcript).join(' ').trim());
+        }
       };
       recognition.onerror = event => settle(new Error(
         speechErrors[event.error] ?? '음성을 인식하지 못했어요. 다시 시도해 주세요.',
       ));
-      recognition.onend = () => settle();
-      timer = setTimeout(() => {
-        settle(new Error('음성 인식 시간이 초과됐어요. 다시 시도해 주세요.'));
-        stopRecognition('abort');
-      }, 45_000);
+      recognition.onend = () => settle(new Error(speechErrors['no-speech']));
+      deadline('마이크 사용 시간이 초과됐어요. 버튼을 누른 채 다시 말해 주세요.', LISTEN_TIMEOUT_MS);
       try {
         signal.throwIfAborted();
         recognition.start();

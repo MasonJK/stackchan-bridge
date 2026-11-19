@@ -148,7 +148,7 @@ function mergeDraft(draft, transcript) {
 
 async function startMicrophone() {
   if (!speech.canListen || interaction.busy) return;
-  const capture = {draft: input.value};
+  const capture = {draft: input.value, transcript: ''};
   microphone = capture;
   const operation = interaction.begin('LISTENING');
   updateControls();
@@ -159,7 +159,9 @@ async function startMicrophone() {
       signal: operation.signal,
       onTranscribing: transcribing,
       onTranscript: text => {
-        if (interaction.isCurrent(operation)) input.value = mergeDraft(capture.draft, text);
+        if (!interaction.isCurrent(operation)) return;
+        capture.transcript = text;
+        input.value = mergeDraft(capture.draft, text);
       },
     });
     capture.finish = finish;
@@ -167,8 +169,6 @@ async function startMicrophone() {
     if (!interaction.isCurrent(operation)) return;
     transcribing();
     microphone = null;
-    if (!transcript) throw new Error('인식된 문장이 없어요. 버튼을 누른 채 다시 말해 주세요.');
-
     input.value = mergeDraft(capture.draft, transcript);
     if (autoSend.checked && !capture.draft.trim()) {
       await submit(input.value, operation);
@@ -179,8 +179,10 @@ async function startMicrophone() {
   } catch (error) {
     if (!interaction.isCurrent(operation)) return;
     microphone = null;
-    input.value = capture.draft;
-    interaction.fail(operation, error.message || '마이크를 시작하지 못했어요.');
+    input.value = capture.transcript ? mergeDraft(capture.draft, capture.transcript) : capture.draft;
+    const message = error.message || '마이크를 시작하지 못했어요.';
+    interaction.fail(operation, capture.transcript ? `${message} 입력창에 남은 문장을 수정해서 보낼 수 있어요.` : message);
+    if (capture.transcript) input.focus();
   }
 }
 

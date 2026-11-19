@@ -146,10 +146,8 @@ def test_voice_transcript_can_be_edited_and_uses_text_context(page):
     page.mouse.up()
     expect(state).to_have_text("TRANSCRIBING")
     assert page.evaluate("voiceFixture.released")
-    page.evaluate("""() => {
-      voiceFixture.transcript('내가 좋아하는 과일', true);
-      voiceFixture.recognition.onend();
-    }""")
+    # A final result can arrive without a subsequent end event.
+    page.evaluate("voiceFixture.transcript('내가 좋아하는 과일', true)")
     expect(state).to_have_text("IDLE")
     expect(draft).to_have_value("내가 좋아하는 과일")
     assert page.locator(".message.user").count() == 1
@@ -167,13 +165,39 @@ def test_voice_transcript_can_be_edited_and_uses_text_context(page):
     assert page.evaluate("voiceFixture.recognition.lang") == "en-US"
     page.keyboard.up("Space")
     expect(state).to_have_text("TRANSCRIBING")
-    page.evaluate("""() => {
-      voiceFixture.transcript('What did I ask?', true);
-      voiceFixture.recognition.onend();
-    }""")
+    page.evaluate("voiceFixture.transcript('What did I ask?', true)")
     expect(state).to_have_text("GENERATING")
     expect(page.locator(".message.user").last).to_contain_text("What did I ask?")
     expect(page.locator(".message.assistant")).to_have_count(3)
+    expect(state).to_have_text("IDLE")
+
+
+def test_transcription_timeout_leaves_interim_text_editable_without_sending(page):
+    page.clock.install()
+    open_simulator(page)
+    state = page.locator("#state")
+    draft = page.locator("#input")
+    page.locator("#tts").uncheck()
+    page.locator("#auto-send").check()
+    page.locator("#mic").focus()
+    page.keyboard.down("Space")
+    expect(state).to_have_text("LISTENING")
+    page.evaluate("voiceFixture.transcript('인식 중인 문장', false)")
+    # Chromium can signal speech/audio end without supplying final text or onend.
+    page.evaluate("voiceFixture.recognition.onspeechend()")
+    expect(state).to_have_text("TRANSCRIBING")
+    page.keyboard.up("Space")
+    page.clock.fast_forward(8100)
+    expect(state).to_have_text("ERROR")
+    expect(page.locator("#error")).to_contain_text("음성 인식 결과가 도착하지 않았어요")
+    assert page.evaluate("voiceFixture.micAborted")
+    expect(draft).to_have_value("인식 중인 문장")
+    expect(draft).to_be_editable()
+    expect(page.locator(".message")).to_have_count(0)
+
+    draft.fill("고쳐서 보낸 문장")
+    draft.press("Enter")
+    expect(page.locator(".message.assistant")).to_contain_text("고쳐서 보낸 문장")
     expect(state).to_have_text("IDLE")
 
 
