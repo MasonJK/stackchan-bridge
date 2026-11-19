@@ -21,7 +21,7 @@ def test_selected_conversation_only():
         assert client.post('/api/target', json=target).status_code == 200
         ignored = client.post('/api/events', json={**target, 'conversation_id': 'chat-456', 'state': 'THINKING'})
         assert ignored.json()['accepted'] is False
-        assert client.get('/api/state').json()['state'] == 'UNKNOWN'
+        assert client.get('/api/state').json()['state'] == 'IDLE'
         accepted = client.post('/api/events', json={**target, 'state': 'THINKING'})
         assert accepted.json()['accepted'] is True
         assert client.get('/api/state').json()['state'] == 'THINKING'
@@ -50,13 +50,13 @@ def test_provider_mismatch_ignored_and_target_switch_resets_state():
             'provider': 'codex', 'conversation_id': 'abc', 'state': 'THINKING'
         })
         assert ignored.json()['reason'] == 'not_selected'
-        assert client.get('/api/state').json()['state'] == 'UNKNOWN'
+        assert client.get('/api/state').json()['state'] == 'IDLE'
         client.post('/api/events', json={
-            'provider': 'chatgpt_web', 'conversation_id': 'abc', 'state': 'RESPONDING'
+            'provider': 'chatgpt_web', 'conversation_id': 'abc', 'state': 'THINKING'
         })
-        assert client.get('/api/state').json()['state'] == 'RESPONDING'
+        assert client.get('/api/state').json()['state'] == 'THINKING'
         client.post('/api/target', json={'provider': 'demo', 'conversation_id': 'demo'})
-        assert client.get('/api/state').json()['state'] == 'UNKNOWN'
+        assert client.get('/api/state').json()['state'] == 'IDLE'
 
 
 def test_manual_demo_and_server_dashboard():
@@ -88,8 +88,8 @@ def test_observation_is_required_and_reselection_invalidates_previous_events():
         client.post("/api/target", json={**target, "observation_id": second})
         stale = client.post("/api/events", json={**event, "observation_id": first}).json()
         assert stale["reason"] == "wrong_observation"
-        assert stale["state"] == "UNKNOWN"
-        assert client.post("/api/demo", json={"state": "RESPONDING"}).json()["reason"] == "target_in_use"
+        assert stale["state"] == "IDLE"
+        assert client.post("/api/demo", json={"state": "THINKING"}).json()["reason"] == "target_in_use"
         assert client.get("/api/state").json()["target"] == target
 
 
@@ -105,13 +105,14 @@ def test_observation_times_out_and_can_resume(monkeypatch):
     with TestClient(create_app(), base_url="http://127.0.0.1:8765") as client:
         client.post("/api/target", json=selection)
         with client.websocket_connect("ws://127.0.0.1:8765/ws/state") as ws:
-            assert ws.receive_json()["state"] == "UNKNOWN"
-            client.post("/api/events", json={**selection, "state": "RESPONDING"})
-            responding = ws.receive_json()
-            assert responding["behavior"]["expression"] == "speaking"
-            assert responding["behavior"]["motion"]["tilt_degrees"] > 0
+            assert ws.receive_json()["state"] == "IDLE"
+            client.post("/api/events", json={**selection, "state": "THINKING"})
+            thinking = ws.receive_json()
+            assert thinking["state"] == "THINKING"
+            assert thinking["behavior"]["expression"] == "thoughtful"
+            assert thinking["behavior"]["motion"]["tilt_degrees"] > 0
             clock[0] += app_module.OBSERVATION_TIMEOUT + 1
-            assert ws.receive_json()["state"] == "UNKNOWN"
+            assert ws.receive_json()["state"] == "IDLE"
             client.post("/api/events", json={**selection, "state": "WAITING_USER"})
             assert ws.receive_json()["state"] == "WAITING_USER"
 
@@ -134,3 +135,18 @@ def test_preview_demo_without_a_selected_conversation():
         assert result["accepted"]
         assert result["target"] == {"provider": "demo", "conversation_id": "demo"}
         assert result["behavior"]["motion"]["pan_degrees"] > 0
+
+
+@pytest.mark.parametrize(("legacy_state", "state"), [
+    ("RESPONDING", "THINKING"),
+    ("UNKNOWN", "IDLE"),
+    ("ERROR", "IDLE"),
+])
+def test_legacy_activity_states_use_the_current_behaviors(legacy_state, state):
+    target = {"provider": "chatgpt_web", "conversation_id": "chat-123"}
+    with TestClient(create_app(), base_url="http://127.0.0.1:8765") as client:
+        client.post("/api/target", json=target)
+        result = client.post("/api/events", json={**target, "state": legacy_state}).json()
+        assert result["accepted"]
+        assert result["state"] == state
+        assert client.get("/api/state").json()["state"] == state

@@ -2,7 +2,7 @@
 from dataclasses import asdict, dataclass
 from typing import Literal
 
-BehaviorState = Literal["IDLE", "THINKING", "RESPONDING", "WAITING_USER", "UNKNOWN", "ERROR"]
+BehaviorState = Literal["IDLE", "THINKING", "WAITING_USER"]
 
 
 @dataclass(frozen=True)
@@ -22,10 +22,7 @@ class RobotCommand:
 BEHAVIORS: dict[BehaviorState, RobotCommand] = {
     "IDLE": RobotCommand("neutral", Motion(4, 2, 1800, 12000)),
     "THINKING": RobotCommand("thoughtful", Motion(18, 11, 3200, 3200)),
-    "RESPONDING": RobotCommand("speaking", Motion(3, 15, 1100, 1100)),
     "WAITING_USER": RobotCommand("attentive", Motion(6, 4, 2100, 6500)),
-    "UNKNOWN": RobotCommand("uncertain", Motion(0, 0, 0, 0)),
-    "ERROR": RobotCommand("startled", Motion(14, 5, 900, 0)),
 }
 
 

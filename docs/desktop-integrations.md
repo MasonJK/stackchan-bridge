@@ -2,7 +2,7 @@
 
 ## Codex Desktop
 
-Codex documents local lifecycle hooks with a `session_id`, including `UserPromptSubmit`, `Stop`, and `Interrupt`. Verify which events fire for two simultaneous local threads in the installed Windows app before building a connector. A first proof of concept could map prompt submission to `THINKING`, turn completion to `WAITING_USER`, and ambiguous cases to `UNKNOWN`. Hook inputs can include the prompt and last assistant message. Evaluate whether an adapter can discard those fields at the local boundary and avoid opening transcript files. [Codex hooks](https://learn.chatgpt.com/docs/hooks)
+Codex documents local lifecycle hooks with a `session_id`, including `UserPromptSubmit`, `Stop`, and `Interrupt`. Verify which events fire for two simultaneous local threads in the installed Windows app before building a connector. A first proof of concept could map prompt submission to `THINKING`, turn completion to `WAITING_USER`, and ambiguous cases to `IDLE`. Hook inputs can include the prompt and last assistant message. Evaluate whether an adapter can discard those fields at the local boundary and avoid opening transcript files. [Codex hooks](https://learn.chatgpt.com/docs/hooks)
 
 Codex App Server exposes streaming turn and item notifications for a client connected to its instance. For a future client that owns the connection, an assistant item notification could supply a response-start signal. The documented ability to resume a stored thread does not establish that a separate instance can passively observe an already-open Desktop thread by ID. [Codex App Server](https://learn.chatgpt.com/docs/app-server)
 

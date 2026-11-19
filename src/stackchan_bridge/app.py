@@ -7,13 +7,13 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
 from .robot import BehaviorState, robot_command
 
@@ -22,6 +22,14 @@ ID_PATTERN = re.compile(r"^[a-zA-Z0-9._:-]{1,160}$")
 OBSERVATION_TIMEOUT = 25.0
 WATCHDOG_INTERVAL = 1.0
 WEB = Path(__file__).resolve().parents[2] / "web"
+LEGACY_STATES = {"RESPONDING": "THINKING", "UNKNOWN": "IDLE", "ERROR": "IDLE"}
+
+
+def normalize_state(value: object) -> object:
+    return LEGACY_STATES.get(value, value) if isinstance(value, str) else value
+
+
+InputState = Annotated[BehaviorState, BeforeValidator(normalize_state)]
 
 
 class Target(BaseModel):
@@ -45,11 +53,11 @@ class Selection(Target):
 class Preview(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    state: BehaviorState
+    state: InputState
 
 
 class Activity(Selection):
-    state: BehaviorState
+    state: InputState
 
 
 class Bridge:
@@ -91,7 +99,7 @@ class Bridge:
         self.target = target
         self.observation_id = selection.observation_id if selection else None
         self.deadline = None
-        return self.publish("UNKNOWN" if self.target else "IDLE")
+        return self.publish("IDLE")
 
     def event(self, activity: Activity) -> dict:
         if self.target is None:
@@ -112,8 +120,8 @@ class Bridge:
             await asyncio.sleep(WATCHDOG_INTERVAL)
             if self.deadline is not None and monotonic() >= self.deadline:
                 self.deadline = None
-                if self.state != "UNKNOWN":
-                    self.publish("UNKNOWN")
+                if self.state != "IDLE":
+                    self.publish("IDLE")
 
 
 def create_app() -> FastAPI:

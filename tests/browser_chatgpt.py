@@ -226,8 +226,6 @@ def test_popup_recovers_from_an_older_extension_worker(bridge_server, tmp_path):
             popup = context.new_page()
             popup.goto(popup_url)
             expect(popup.locator("#worker-update")).to_be_visible()
-            popup.locator("#diagnosis-start").click()
-            expect(popup.locator("#diagnosis-status")).to_contain_text("확장 새로고침 후")
 
             worker_path.write_bytes(new_worker)
             with context.expect_page() as opened:
@@ -245,7 +243,7 @@ def test_popup_recovers_from_an_older_extension_worker(bridge_server, tmp_path):
             reopened = context.new_page()
             reopened.goto(popup_url)
             assert reopened.evaluate(
-                "() => chrome.runtime.sendMessage({type:'diagnostics-capability'})"
+                "() => chrome.runtime.sendMessage({type:'popup-check'})"
             ) == {"ok": True}
             expect(reopened.locator("#status")).to_contain_text("선택된 채팅 없음")
             expect(reopened.locator("#worker-update")).to_be_hidden()
@@ -292,9 +290,12 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path, chat_page):
             state = simulator.locator("#state")
             robot = simulator.locator("#robot")
             expect(state).to_have_text("IDLE")
-            simulator.locator("#testState").select_option("RESPONDING")
+            assert simulator.locator("#testState option").all_text_contents() == [
+                "IDLE", "THINKING", "WAITING_USER",
+            ]
+            simulator.locator("#testState").select_option("THINKING")
             simulator.locator("#send").click()
-            expect(robot).to_have_attribute("data-expression", "speaking")
+            expect(robot).to_have_attribute("data-expression", "thoughtful")
 
             selected = context.new_page()
             selected.goto("https://chatgpt.com/c/fixture-selected")
@@ -328,207 +329,29 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path, chat_page):
               return Array.from(angles).filter(([, angle]) => Math.abs(Number(angle)) > 0.5).length === 2;
             }""")
 
+            # The active composer remains busy while synthetic output is on screen.
             selected.locator("#show-answer").click()
-            expect(state).to_have_text("RESPONDING")
-            expect(robot).to_have_attribute("data-expression", "speaking")
+            with context.expect_event("request", predicate=lambda request: (
+                request.url == f"{BRIDGE}/api/events"
+                and request.method == "POST"
+                and request.post_data_json["state"] == "THINKING"
+            ), timeout=10000):
+                expect(selected.locator("#messages p").last).to_be_visible()
+            expect(state).to_have_text("THINKING")
             selected.locator("#finish").click()
             expect(state).to_have_text("WAITING_USER")
             expect(robot).to_have_attribute("data-expression", "attentive")
 
-            if chat_page == CURRENT_FIXTURE:
-                tab_id = worker.evaluate("async () => (await chrome.storage.session.get('binding')).binding.tabId")
-                popup = context.new_page()
-                popup.goto(f"chrome-extension://{extension_id}/popup.html")
-                refused = popup.evaluate("""async () => {
-                  const tab = await chrome.tabs.getCurrent();
-                  return chrome.runtime.sendMessage({type: 'diagnosis-start', tabId: tab.id});
-                }""")
-                assert "error" in refused
-                popup.evaluate("""tabId => {
-                  chrome.tabs.query = async () => [{id: tabId}];
-                  navigator.clipboard.writeText = () => new Promise(() => {});
-                }""", tab_id)
-                popup.locator("#diagnosis-report").click()
-                expect(popup.locator("#diagnosis-status")).to_contain_text("먼저 진단 시작")
-                popup.locator("#diagnosis-start").click()
-                expect(popup.locator("#diagnosis-status")).to_contain_text("2분 동안 기록")
-
-                # The live ChatGPT renderer mounts its answer root before it has text.
-                selected.locator("#messages").evaluate("""messages => {
-                  messages.insertAdjacentHTML('beforeend',
-                    '<div data-assistant-markdown-root="private-fixture-value"><p id="streaming-fixture"> </p></div>');
-                }""")
-                selected.locator("#fixture-action").click()
-                expect(state).to_have_text("THINKING")
-                selected.locator("#messages").evaluate("""messages => {
-                  messages.insertAdjacentHTML('beforeend',
-                    '<section data-conversation-role="assistant"><p id="unrecognized-fixture"> </p></section>');
-                  messages.querySelector('#unrecognized-fixture').firstChild.appendData('Unrecognized synthetic answer');
-                }""")
-                expect(state).to_have_text("THINKING")
-                selected.locator("#streaming-fixture").evaluate(
-                    "node => node.firstChild.appendData('Synthetic streamed text')"
-                )
-                expect(state).to_have_text("RESPONDING", timeout=2000)
-                expect(robot).to_have_attribute("data-expression", "speaking")
-                selected.locator("#finish").click()
-                expect(state).to_have_text("WAITING_USER")
-
-                popup.locator("#diagnosis-report").click()
-                report_field = popup.locator("#diagnosis-result")
-                expect(report_field).to_be_visible()
-                report_text = report_field.input_value()
-                report = json.loads(report_text)
-                assert report_field.evaluate("field => field.selectionEnd - field.selectionStart") == len(report_text)
-                with popup.expect_download() as saved:
-                    popup.locator("#diagnosis-download").click()
-                assert saved.value.suggested_filename == "stackchan-diagnostics.json"
-                assert saved.value.path().read_text(encoding="utf-8") == report_text
-                assert report["bridge_state"] == "WAITING_USER"
-                assert report["deliveries"]["RESPONDING"]["accepted"] >= 1
-                assert [phase["state"] for phase in report["phases"] if phase["busy"]][-1] == "RESPONDING"
-                assert any("data-assistant-markdown-root" in path
-                           for path, _ in report["mutations"]["characterData"])
-                assert any("data-conversation-role=assistant" in path
-                           for path, _ in report["mutations"]["characterData"])
-                for private in (selected.url, "fixture-selected", "private-fixture-value",
-                                "Synthetic streamed text", "Unrecognized synthetic answer"):
-                    assert private not in report_text
-
-                # The signed-in app shell can use a scoped search unit with no Markdown marker.
-                popup.locator("#diagnosis-start").click()
-                expect(popup.locator("#diagnosis-status")).to_contain_text("2분 동안 기록")
-                selected.locator("#fixture-action").click()
-                expect(state).to_have_text("THINKING")
-                selected.evaluate("""async () => {
-                  document.body.insertAdjacentHTML('beforeend', `
-                    <div data-app-shell-focus-area="right-panel">
-                      <div data-app-action-timeline-scroll role="region">
-                        <div data-chatgpt-conversation-selection-target="fixture-selected">
-                          <div data-turn-key="active-user-turn">
-                            <div data-content-search-unit-key="fallback-turn-eight:user">Synthetic prompt</div>
-                            <div data-content-search-unit-key="fallback-turn-eight:assistant">
-                              <h4 data-conversation-role="assistant">ChatGPT said</h4>
-                              <div role="status">Synthetic progress indicator</div>
-                              <div><p id="app-shell-reply"> </p></div>
-                            </div>
-                          </div>
-                        </div>
-                        <div data-chatgpt-conversation-selection-target="fictional-unselected">
-                          <div data-chatgpt-search-unit-key="different:assistant"><p>Other conversation</p></div>
-                        </div>
-                        <div data-chatgpt-conversation-selection-target="fixture-selected" data-rail-chat-transcript>
-                          <div data-content-search-unit-key="side:assistant"><p>Side conversation</p></div>
-                        </div>
-                      </div>
-                      <div data-app-action-timeline-scroll role="presentation">
-                        <div data-chatgpt-conversation-selection-target="fixture-selected">
-                          <div data-content-search-unit-key="duplicate:assistant"><p>Duplicate transcript</p></div>
-                        </div>
-                      </div>
-                    </div>
-                  `);
-                  // Give the extension's mutation debounce time to classify the blank reply.
-                  await new Promise(resolve => setTimeout(resolve, 250));
-                }""")
-                expect(state).to_have_text("THINKING")
-                selected.locator("#app-shell-reply").evaluate(
-                    "node => node.firstChild.appendData('Synthetic app-shell reply')"
-                )
-                expect(state).to_have_text("RESPONDING", timeout=2000)
-                selected.locator("#finish").click()
-                expect(state).to_have_text("WAITING_USER")
-                popup.locator("#diagnosis-report").click()
-                expect(report_field).to_be_visible()
-                report_text = report_field.input_value()
-                report = json.loads(report_text)
-                assert any("data-content-search-unit-key" in path
-                           for path, _ in report["mutations"]["characterData"])
-                assert "fictional-unselected" not in report_text
-
-                selected.evaluate("""() => {
-                  const other = document.createElement('p');
-                  other.id = 'other-diagnosis-target';
-                  other.setAttribute('data-chatgpt-conversation-selection-target', 'fixture-other-id');
-                  other.textContent = 'Other conversation test text';
-                  document.body.append(other);
-
-                  const host = document.createElement('section');
-                  host.setAttribute('data-app-shell-focus-area', 'right-panel');
-                  host.setAttribute('data-reply-surface', 'private-fixture-attribute-value');
-                  document.body.append(host);
-                  const reply = host.attachShadow({mode: 'open'});
-                  reply.innerHTML = '<p id="fixture-picked-answer">Private fixture reply text</p>';
-                }""")
-                popup.evaluate("""() => {
-                  window.close = () => { document.body.dataset.pickerClosed = 'true'; };
-                }""")
-                popup.locator("#diagnosis-pick-answer").click()
-                expect(popup.locator("body")).to_have_attribute("data-picker-closed", "true")
-                selected.locator("#other-diagnosis-target").click()
-                selected.locator("#fixture-picked-answer").click()
-                popup.locator("#diagnosis-report").click()
-                expect(report_field).to_be_visible()
-                picked_text = report_field.input_value()
-                picked = json.loads(picked_text)["picked_answer"]
-                assert picked["status"] == "captured"
-                assert picked["kind"] == "element"
-                assert not picked["in_observed_scope"]
-                assert not picked["known_answer_marker"]
-                assert any(node["tag"] == "shadow-root" for node in picked["hierarchy"])
-                assert any("data-reply-surface" in node.get("attributes", []) for node in picked["hierarchy"])
-                for private in ("fixture-other-id", "fixture-picked-answer",
-                                "private-fixture-attribute-value", "Private fixture reply text"):
-                    assert private not in picked_text
-                expect(state).to_have_text("WAITING_USER")
-
-                selected.evaluate("""() => {
-                  const frame = document.createElement('iframe');
-                  frame.id = 'fixture-reply-frame';
-                  frame.srcdoc = '<p>Synthetic embedded reply</p>';
-                  document.body.append(frame);
-                }""")
-                popup.locator("#diagnosis-pick-answer").click()
-                selected.bring_to_front()
-                selected.frame_locator("#fixture-reply-frame").locator("p").click()
-                popup.locator("#diagnosis-report").click()
-                expect(report_field).to_be_visible()
-                frame_report = json.loads(report_field.input_value())["picked_answer"]
-                assert frame_report["kind"] == "iframe"
-                assert frame_report["hierarchy"][0]["tag"] == "iframe"
-
-            # A reply first observed after Stop is gone provides no live output signal.
-            selected.locator("#fixture-action").click()
-            expect(state).to_have_text("THINKING")
-            start = len(requests)
-            selected.evaluate("""() => {
-              document.querySelector('#finish').click();
-              document.querySelector('#show-answer').click();
-            }""")
-            expect(state).to_have_text("WAITING_USER")
-            assert "RESPONDING" not in [event["state"] for event in requests[start:]]
-
-            # A rendering attribute on existing history is insufficient to start a reply.
-            selected.locator("#fixture-action").click()
-            expect(state).to_have_text("THINKING")
-            start = len(requests)
-            selected.locator("#messages > div").last.locator(".markdown, [data-markdown-text-style]").evaluate(
-                "node => node.setAttribute('data-markdown-animated', '')"
-            )
-            selected.locator("#finish").click()
-            expect(state).to_have_text("WAITING_USER")
-            assert "RESPONDING" not in [event["state"] for event in requests[start:]]
-
             selected.locator("main form").evaluate("form => { form.hidden = true; }")
-            expect(state).to_have_text("UNKNOWN")
+            expect(state).to_have_text("IDLE")
             selected.locator("main form").evaluate("form => { form.hidden = false; }")
             expect(state).to_have_text("WAITING_USER")
             selected.evaluate("history.pushState({}, '', '/c/fixture-moved')")
             selected.locator("#fixture-action").click()
-            expect(state).to_have_text("UNKNOWN")
+            expect(state).to_have_text("IDLE")
             expect(simulator.locator("#target")).to_contain_text("fixture-selected")
 
-            assert {"WAITING_USER", "THINKING", "RESPONDING", "UNKNOWN"} <= {
+            assert {"WAITING_USER", "THINKING", "IDLE"} == {
                 event["state"] for event in requests
             }
             assert all(event["conversation_id"] == "fixture-selected" for event in requests)

@@ -1,19 +1,17 @@
 const $ = id => document.getElementById(id);
 const LABELS = {
   IDLE: '가끔 고개를 움직이며 대기',
-  THINKING: '처리 중으로 감지됨 · 고개를 좌우로 기울임',
-  RESPONDING: '응답이 표시되는 중 · 고개를 끄덕임',
+  THINKING: '응답 생성 중 · 고개를 좌우로 기울임',
   WAITING_USER: '다음 입력을 받을 준비가 된 화면',
-  UNKNOWN: '활동을 확인할 수 없음',
-  ERROR: '연결된 활동 소스에서 오류 보고',
 };
+const NEUTRAL = {expression: 'neutral'};
 
 class Simulator {
   constructor(robot) {
     this.robot = robot;
     this.head = robot.querySelector('.head');
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-    this.apply({expression: 'uncertain'});
+    this.apply(NEUTRAL);
     requestAnimationFrame(this.frame);
   }
 
@@ -54,9 +52,9 @@ const robot = new Simulator($('robot'));
 let displayedState;
 
 function display(state, behavior) {
+  robot.apply(behavior);
   if (displayedState !== state) {
     displayedState = state;
-    robot.apply(behavior);
     $('state').textContent = state;
     $('behavior').textContent = LABELS[state];
   }
@@ -114,7 +112,7 @@ function connect() {
   };
   ws.onclose = () => {
     $('connection').textContent = '연결 끊김';
-    display('UNKNOWN', {expression: 'uncertain'});
+    display('IDLE', NEUTRAL);
     setTimeout(connect, 1500);
   };
 }
