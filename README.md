@@ -28,7 +28,7 @@ After updating the project, restart the bridge, reload the extension on `chrome:
 
 ### Current limitations
 
-- Activity is inferred from browser UI structure. The simulator shows `UNKNOWN` when the relevant controls are unavailable. A turn that renders too quickly may skip a stage, and custom ChatGPT routes, voice, in-place regenerations, or new layouts can lack distinguishable signals. `THINKING` means the UI signals generation before the detector has seen new answer markup.
+- Activity is inferred from browser UI structure. A detected reply displays `RESPONDING` for at least 750 ms, including replies mounted shortly after the composer becomes ready. Fast turns, in-place regenerations, or new layouts can lack recognizable signals. The simulator shows `UNKNOWN` when the relevant controls are unavailable. The adapter supports regular `/c/...` text chats.
 - Reloading the selected tab, leaving its conversation, or restarting the bridge requires reconnecting through the popup. Closing, suspending, or heavily throttling the tab can leave the last state visible until the heartbeat times out, normally within 26 seconds.
 - The simulator visualizes pan and tilt. Physical K151 control, Codex Desktop, Claude Desktop, and ChatGPT Desktop have no active adapters in this milestone. See [desktop integration research](docs/desktop-integrations.md).
 
