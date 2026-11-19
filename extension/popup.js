@@ -1,23 +1,23 @@
 const status = document.getElementById('status');
 const diagnosisStatus = document.getElementById('diagnosis-status');
 const diagnosisResult = document.getElementById('diagnosis-result');
+const diagnosisDownload = document.getElementById('diagnosis-download');
 const buttons = [...document.querySelectorAll('button')];
 
 async function refresh() {
-  const result = await chrome.runtime.sendMessage({type: 'status'});
-  if (result.error) throw new Error(result.error);
+  const result = await send({type: 'status'});
   status.textContent = result.target
     ? `${result.target.provider} / ${result.target.conversation_id} · ${result.state}`
     : '선택된 채팅 없음';
 }
 
-async function act(action) {
+async function act(action, feedback = status) {
   buttons.forEach(button => { button.disabled = true; });
   try {
     await action();
-    await refresh();
+    if (feedback === status) await refresh();
   } catch (error) {
-    status.textContent = error.message;
+    feedback.textContent = error.message;
   } finally {
     buttons.forEach(button => { button.disabled = false; });
   }
@@ -25,6 +25,7 @@ async function act(action) {
 
 async function send(message) {
   const result = await chrome.runtime.sendMessage(message);
+  if (!result) throw new Error('확장 프로그램에서 응답이 없어요. 팝업을 다시 열어 주세요.');
   if (result.error) throw new Error(result.error);
   return result;
 }
@@ -35,27 +36,45 @@ async function sendFromActiveTab(type) {
   return send({type, tabId: tab.id});
 }
 
-document.getElementById('connect').onclick = () => act(() => sendFromActiveTab('select'));
-document.getElementById('disconnect').onclick = () => act(() => send({type: 'disconnect'}));
-document.getElementById('diagnosis-start').onclick = () => act(async () => {
-  await sendFromActiveTab('diagnosis-start');
+function clearDiagnosisResult() {
+  const previousUrl = diagnosisDownload.getAttribute('href');
+  if (previousUrl) URL.revokeObjectURL(previousUrl);
+  diagnosisDownload.removeAttribute('href');
+  diagnosisDownload.hidden = true;
+  diagnosisResult.value = '';
   diagnosisResult.hidden = true;
+  diagnosisStatus.hidden = true;
+}
+
+function diagnose(message, action) {
+  clearDiagnosisResult();
   diagnosisStatus.hidden = false;
-  diagnosisStatus.textContent = '2분 동안 기록해요. 새 메시지를 보내고 답변이 끝나면 진단 결과를 복사해 주세요.';
+  diagnosisStatus.textContent = message;
+  return act(action, diagnosisStatus);
+}
+
+document.getElementById('connect').onclick = () => act(() => {
+  clearDiagnosisResult();
+  return sendFromActiveTab('select');
 });
-document.getElementById('diagnosis-report').onclick = () => act(async () => {
+document.getElementById('disconnect').onclick = () => act(() => {
+  clearDiagnosisResult();
+  return send({type: 'disconnect'});
+});
+document.getElementById('diagnosis-start').onclick = () => diagnose('진단을 시작하는 중…', async () => {
+  await sendFromActiveTab('diagnosis-start');
+  diagnosisStatus.textContent = '2분 동안 기록해요. 새 메시지의 답변이 끝나면 진단 결과 보기를 눌러 주세요.';
+});
+document.getElementById('diagnosis-report').onclick = () => diagnose('진단 결과를 불러오는 중…', async () => {
   const {report} = await sendFromActiveTab('diagnosis-report');
+  if (!report) throw new Error('진단 결과가 없어요. 먼저 진단 시작을 눌러 주세요.');
   const text = JSON.stringify(report, null, 2);
-  diagnosisStatus.hidden = false;
-  try {
-    await navigator.clipboard.writeText(text);
-    diagnosisResult.hidden = true;
-    diagnosisStatus.textContent = '진단 결과를 복사했어요.';
-  } catch {
-    diagnosisResult.hidden = false;
-    diagnosisResult.value = text;
-    diagnosisResult.select();
-    diagnosisStatus.textContent = '아래 진단 결과를 Ctrl+C로 복사해 주세요.';
-  }
+  diagnosisResult.value = text;
+  diagnosisResult.hidden = false;
+  diagnosisDownload.href = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
+  diagnosisDownload.hidden = false;
+  diagnosisStatus.textContent = '아래 결과를 Ctrl+C로 복사하거나 파일로 저장하세요.';
+  diagnosisResult.focus();
+  diagnosisResult.select();
 });
-act(async () => {});
+refresh().catch(error => { status.textContent = error.message; });

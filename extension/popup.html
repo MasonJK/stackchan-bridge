@@ -4,9 +4,10 @@
 <button id="connect">이 채팅 연결</button><button id="disconnect" class="secondary">연결 해제</button>
 <div>
   <button id="diagnosis-start" class="secondary">진단 시작</button>
-  <button id="diagnosis-report" class="secondary">진단 결과 복사</button>
+  <button id="diagnosis-report" class="secondary">진단 결과 보기</button>
   <p id="diagnosis-status" role="status" hidden></p>
-  <textarea id="diagnosis-result" aria-label="진단 결과" rows="5" readonly hidden></textarea>
+  <textarea id="diagnosis-result" aria-label="진단 결과" rows="8" readonly hidden></textarea>
+  <a id="diagnosis-download" download="stackchan-diagnostics.json" hidden>파일로 저장</a>
 </div>
 <p style="font-size:11px;color:#768090">Local-only · No conversation text sent</p>
 <script src="popup.js"></script></body></html>

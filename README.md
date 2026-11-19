@@ -26,7 +26,7 @@ Pasting a URL into the simulator selects the identifier. The simulator shows `UN
 
 After updating the project, restart the bridge, reload the extension on `chrome://extensions`, and connect the conversation again. The server terminal shows `POST /api/events` when the extension is sending activity updates.
 
-If a state is missing, open the extension in the connected ChatGPT tab and click **진단 시작**. Send a test prompt, then click **진단 결과 복사** after the reply finishes. The extension records for up to two minutes and keeps the report in the selected browser document until it is reconnected or closed. The report includes structural marker names, state transitions, and delivery results. The report excludes message contents, page URLs, and conversation IDs.
+If a state is missing, open the extension in the connected ChatGPT tab and click **진단 시작**. Send a test prompt, then click **진단 결과 보기** after the reply finishes. Copy the displayed text, or click **파일로 저장** to download the JSON report. The extension records for up to two minutes and keeps the report in the selected browser document until it is reconnected or closed. The report includes structural marker names, state transitions, and delivery results. The report excludes message contents, page URLs, and conversation IDs.
 
 ### Current limitations
 

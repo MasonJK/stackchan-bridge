@@ -290,8 +290,10 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path, chat_page):
                 assert "error" in refused
                 popup.evaluate("""tabId => {
                   chrome.tabs.query = async () => [{id: tabId}];
-                  navigator.clipboard.writeText = async () => { throw new Error('Clipboard denied in test'); };
+                  navigator.clipboard.writeText = () => new Promise(() => {});
                 }""", tab_id)
+                popup.locator("#diagnosis-report").click()
+                expect(popup.locator("#diagnosis-status")).to_contain_text("먼저 진단 시작")
                 popup.locator("#diagnosis-start").click()
                 expect(popup.locator("#diagnosis-status")).to_contain_text("2분 동안 기록")
 
@@ -321,6 +323,11 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path, chat_page):
                 expect(report_field).to_be_visible()
                 report_text = report_field.input_value()
                 report = json.loads(report_text)
+                assert report_field.evaluate("field => field.selectionEnd - field.selectionStart") == len(report_text)
+                with popup.expect_download() as saved:
+                    popup.locator("#diagnosis-download").click()
+                assert saved.value.suggested_filename == "stackchan-diagnostics.json"
+                assert saved.value.path().read_text(encoding="utf-8") == report_text
                 assert report["bridge_state"] == "WAITING_USER"
                 assert report["deliveries"]["RESPONDING"]["accepted"] >= 1
                 assert [phase["state"] for phase in report["phases"] if phase["busy"]][-1] == "RESPONDING"
