@@ -1,6 +1,7 @@
 import {BehaviorRenderer} from './behavior.js';
 import {Conversation} from './conversation.js';
 import {Interaction} from './interaction.js';
+import {LocalKoreanSpeech} from './local-korean-speech.js';
 import {RecognitionOptions} from './recognition-options.js';
 import {BrowserSpeech} from './speech.js';
 import {VoicePicker} from './voice-picker.js';
@@ -18,6 +19,7 @@ const errorBox = byId('error');
 const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
 const speech = new BrowserSpeech();
+const koreanSpeech = new LocalKoreanSpeech();
 const recognitionOptions = new RecognitionOptions(
   speech, language, byId('recognition-options'), byId('recognition-status'), byId('recognition-mode'),
 );
@@ -72,8 +74,26 @@ const conversation = new Conversation((entries, change) => {
   updateControls();
 });
 
+function useKoreanSpeech() {
+  return language.value === 'ko-KR' && koreanSpeech.ready;
+}
+
+function updateMicrophoneOptions() {
+  const local = useKoreanSpeech();
+  const notice = byId('voice-notice');
+  const unavailable = [];
+  if (!local && !speech.canListen) unavailable.push('이 브라우저에서는 마이크 입력을 사용할 수 없어요. 메시지를 입력해 주세요.');
+  if (!speech.canSpeak) unavailable.push('이 브라우저에서는 음성 재생을 사용할 수 없어요.');
+  notice.textContent = unavailable.join(' ');
+  notice.hidden = unavailable.length === 0;
+  autoSend.disabled = !local && !speech.canListen;
+  byId('recognition-options').hidden = local || !speech.canListen;
+  byId('local-korean-status').hidden = !local;
+  updateControls();
+}
+
 function updateControls() {
-  mic.disabled = !speech.canListen || (interaction.busy && !microphone);
+  mic.disabled = !(useKoreanSpeech() || speech.canListen) || (interaction.busy && !microphone);
   mic.setAttribute('aria-pressed', String(interaction.state === 'LISTENING'));
   input.readOnly = Boolean(microphone);
   byId('send').disabled = interaction.busy || !input.value.trim();
@@ -151,17 +171,23 @@ function mergeDraft(draft, transcript) {
 }
 
 async function startMicrophone() {
-  if (!speech.canListen || interaction.busy) return;
+  const local = useKoreanSpeech();
+  if (!(local || speech.canListen) || interaction.busy) return;
   const capture = {draft: input.value, transcript: ''};
   microphone = capture;
   const operation = interaction.begin('LISTENING');
+  if (local) activity.textContent = '마이크를 여는 중';
   updateControls();
   try {
     const transcribing = () => interaction.move(operation, 'TRANSCRIBING');
-    const {finish, result} = speech.listen({
+    const recognizer = local ? koreanSpeech : speech;
+    const {finish, result} = recognizer.listen({
       language: language.value,
       processLocally: recognitionOptions.processLocally,
       signal: operation.signal,
+      onListening: () => {
+        if (interaction.isCurrent(operation)) activity.textContent = activities.LISTENING;
+      },
       onTranscribing: transcribing,
       onTranscript: text => {
         if (!interaction.isCurrent(operation)) return;
@@ -258,21 +284,14 @@ voicePreview.addEventListener('click', async () => {
 });
 window.addEventListener('pagehide', () => interrupt(false));
 
-const voiceNotice = byId('voice-notice');
-const unavailable = [];
-if (!speech.canListen) {
-  unavailable.push('이 브라우저에서는 마이크 입력을 사용할 수 없어요. 메시지를 입력해 주세요.');
-  autoSend.disabled = true;
-}
 if (!speech.canSpeak) {
-  unavailable.push('이 브라우저에서는 음성 재생을 사용할 수 없어요.');
   tts.checked = false;
   tts.disabled = true;
   byId('voice-picker').hidden = true;
 }
-voiceNotice.textContent = unavailable.join(' ');
-voiceNotice.hidden = unavailable.length === 0;
-updateControls();
+language.addEventListener('change', updateMicrophoneOptions);
+updateMicrophoneOptions();
+void koreanSpeech.check().then(updateMicrophoneOptions);
 
 async function showModel() {
   const indicator = byId('model');

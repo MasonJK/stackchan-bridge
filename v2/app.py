@@ -12,7 +12,10 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
+from .local_stt import AUDIO_CONTENT_TYPES, MAX_AUDIO_BYTES, KoreanSpeech, SpeechError, installed_korean_speech
 from .providers import DialogueProvider, MockProvider, OpenAIProvider, ProviderError, Settings
 
 PORT = 8766
@@ -71,7 +74,10 @@ async def reply_while_connected(request: Request, provider: DialogueProvider, tu
         await asyncio.gather(reply, disconnected, return_exceptions=True)
 
 
-def create_app(settings: Settings | None = None, provider: DialogueProvider | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, provider: DialogueProvider | None = None,
+    *, korean_speech: KoreanSpeech | None = None,
+) -> FastAPI:
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
@@ -80,6 +86,8 @@ def create_app(settings: Settings | None = None, provider: DialogueProvider | No
             app.state.provider = provider or (
                 MockProvider() if settings.mock else OpenAIProvider(settings, client)
             )
+            app.state.korean_speech = korean_speech or installed_korean_speech()
+            app.state.korean_lock = asyncio.Lock()
             yield
 
     app = FastAPI(
@@ -94,7 +102,11 @@ def create_app(settings: Settings | None = None, provider: DialogueProvider | No
             origin = request.headers.get("origin")
             if origin is not None and origin != f"http://{request.url.netloc}":
                 return JSONResponse({"detail": "요청 출처를 확인해 주세요."}, status_code=403)
-            if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
+            content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
+            if request.url.path == "/api/speech/transcribe":
+                if content_type not in AUDIO_CONTENT_TYPES:
+                    return JSONResponse({"detail": "지원되는 녹음 형식이 필요해요."}, status_code=415)
+            elif content_type != "application/json":
                 return JSONResponse({"detail": "JSON 요청이 필요해요."}, status_code=415)
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
@@ -116,6 +128,39 @@ def create_app(settings: Settings | None = None, provider: DialogueProvider | No
     @app.get("/api/config")
     async def config() -> dict[str, str]:
         return {"model": settings.model, "mode": settings.mode}
+
+    @app.get("/api/speech/status")
+    async def speech_status() -> dict[str, bool]:
+        return {"korean_ready": app.state.korean_speech is not None}
+
+    @app.post("/api/speech/transcribe")
+    async def transcribe(request: Request) -> Response:
+        recognizer = app.state.korean_speech
+        if recognizer is None:
+            raise HTTPException(503, "PC에 한국어 인식 모델을 설치하고 서버를 다시 시작해 주세요.")
+
+        recording = bytearray()
+        try:
+            async for chunk in request.stream():
+                if len(recording) + len(chunk) > MAX_AUDIO_BYTES:
+                    raise HTTPException(413, "녹음이 너무 길어요. 짧게 다시 말해 주세요.")
+                recording.extend(chunk)
+        except ClientDisconnect:
+            return Response(status_code=204)
+        if not recording:
+            raise HTTPException(422, "녹음된 음성이 없어요.")
+
+        lock = app.state.korean_lock
+        if lock.locked():
+            raise HTTPException(429, "기존 한국어 인식이 끝난 후 다시 시도해 주세요.")
+        try:
+            async with lock:
+                text = await run_in_threadpool(recognizer.transcribe, bytes(recording))
+        except SpeechError as error:
+            raise HTTPException(error.status, str(error)) from error
+        except (ImportError, OSError, RuntimeError, ValueError) as error:
+            raise HTTPException(503, "PC의 한국어 인식 엔진을 실행할 수 없어요. 설치를 확인해 주세요.") from error
+        return JSONResponse({"text": text[:MAX_MESSAGE_LENGTH].rstrip()})
 
     @app.post("/api/reply")
     async def reply(request: Request, turn: Turn) -> Response:

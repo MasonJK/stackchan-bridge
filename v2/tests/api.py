@@ -8,10 +8,37 @@ import pytest
 
 from v2 import app as app_module
 from v2.app import INSTRUCTIONS, Turn, create_app, reply_while_connected
+from v2.local_stt import MAX_AUDIO_BYTES
 from v2.providers import DEFAULT_MODEL, OpenAIProvider, ProviderError, Settings
 
 BASE = "http://127.0.0.1:8766"
 FIRST = {"role": "user", "content": "내 이름은 하나야"}
+
+
+def test_korean_transcription_uses_bounded_audio_on_the_local_origin():
+    class Speech:
+        def __init__(self):
+            self.recorded = []
+
+        def transcribe(self, recording):
+            self.recorded.append(recording)
+            return "한국어 문장입니다."
+
+    speech = Speech()
+    with TestClient(create_app(Settings(mock=True), korean_speech=speech), base_url=BASE) as client:
+        assert client.get("/api/speech/status").json() == {"korean_ready": True}
+        endpoint = "/api/speech/transcribe"
+        headers = {"Content-Type": "audio/webm;codecs=opus", "Origin": BASE}
+        response = client.post(endpoint, content=b"recording", headers=headers)
+        assert response.json() == {"text": "한국어 문장입니다."}
+        assert response.headers["cache-control"] == "no-store"
+        assert client.post(endpoint, content=b"", headers=headers).status_code == 422
+        assert client.post(endpoint, content=b"x" * (MAX_AUDIO_BYTES + 1), headers=headers).status_code == 413
+        assert client.post(endpoint, json={}).status_code == 415
+        assert client.post(endpoint, content=b"recording", headers={
+            **headers, "Origin": "https://example.com",
+        }).status_code == 403
+        assert speech.recorded == [b"recording"]
 
 
 def test_mock_context_is_supplied_each_turn_and_reset_by_the_client():

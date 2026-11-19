@@ -73,12 +73,37 @@ DEVICE_SPEECH = SPEECH_FIXTURE + """
   };
 })();
 """
+LOCAL_RECORDING = SPEECH_FIXTURE + """
+(() => {
+  const fixture = window.voiceFixture;
+  fixture.releasedTracks = 0;
+  navigator.mediaDevices.getUserMedia = async () => ({
+    getTracks: () => [{stop() { fixture.releasedTracks += 1; }}],
+  });
+  window.MediaRecorder = class {
+    static isTypeSupported(format) { return format === 'audio/webm;codecs=opus'; }
+    state = 'inactive';
+    start() { this.state = 'recording'; }
+    stop() {
+      this.state = 'inactive';
+      queueMicrotask(() => {
+        this.ondataavailable?.({data: new Blob(['sample'], {type: 'audio/webm'})});
+        this.onstop?.();
+      });
+    }
+  };
+})();
+"""
 
 
 @pytest.fixture(scope="module", autouse=True)
-def v2_server():
+def v2_server(tmp_path_factory):
     with subprocess.Popen(
-        [sys.executable, "-m", "v2"], cwd=ROOT, env={**os.environ, "STACKCHAN_MOCK": "1"},
+        [sys.executable, "-m", "v2"], cwd=ROOT,
+        env={
+            **os.environ, "STACKCHAN_MOCK": "1",
+            "HF_HUB_CACHE": str(tmp_path_factory.mktemp("empty-model-cache")),
+        },
     ) as process:
         try:
             deadline = monotonic() + 10
@@ -271,6 +296,37 @@ def test_install_and_use_on_device_recognition_after_browser_timeout(page):
     expect(status).to_have_text("기기 내 음성 인식 사용 중")
     mode.click()
     expect(status).to_have_text("Chrome 기본 음성 인식 사용 중")
+
+
+def test_local_recording_is_used_only_for_korean(page):
+    page.route("**/api/speech/status", lambda route: route.fulfill(json={"korean_ready": True}))
+    page.route("**/api/speech/transcribe", lambda route: route.fulfill(json={"text": "한국어 받아쓰기"}))
+    open_simulator(page, LOCAL_RECORDING)
+    state = page.locator("#state")
+    mic = page.locator("#mic")
+    expect(page.locator("#local-korean-status")).to_be_visible()
+    expect(page.locator("#recognition-options")).to_be_hidden()
+
+    mic.focus()
+    page.keyboard.down("Space")
+    expect(page.locator("#activity")).to_have_text("마이크 입력을 듣는 중")
+    with page.expect_request("**/api/speech/transcribe") as audio:
+        page.keyboard.up("Space")
+    assert audio.value.post_data_buffer == b"sample"
+    assert audio.value.headers["content-type"].startswith("audio/webm")
+    expect(page.locator("#input")).to_have_value("한국어 받아쓰기")
+    expect(state).to_have_text("IDLE")
+    assert page.evaluate("voiceFixture.releasedTracks") > 0
+
+    page.locator("#language").select_option("en-US")
+    expect(page.locator("#local-korean-status")).to_be_hidden()
+    mic.focus()
+    page.keyboard.down("Space")
+    expect(state).to_have_text("LISTENING")
+    assert page.evaluate("voiceFixture.recognition.lang") == "en-US"
+    page.keyboard.up("Space")
+    page.evaluate("voiceFixture.transcript('English stays in Chrome', true)")
+    expect(page.locator("#input")).to_have_value("한국어 받아쓰기 English stays in Chrome")
 
 
 def test_cancel_and_recover_from_request_and_microphone_errors(page):
