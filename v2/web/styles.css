@@ -122,7 +122,7 @@ textarea { display: block; width: 100%; min-height: 58px; max-height: 180px; res
 .settings input { accent-color: #176760; }
 .settings select { border: 1px solid #d7e3e7; border-radius: 6px; background: #fff; padding: 4px; color: #294755; }
 .voice-picker { margin-top: 0; }
-.voice-picker select { flex: 1 1 135px; min-width: 0; }
+.voice-picker #voice { flex: 1 1 135px; min-width: 0; }
 .voice-picker button { min-height: 30px; padding-block: 4px; }
 .current-voice { flex-basis: 100%; color: #506b7c; overflow-wrap: anywhere; }
 .voice-notice { margin: -4px 17px 14px; color: #506b7c; font-size: .8rem; }

@@ -16,9 +16,10 @@ SPEECH_FIXTURE = """
 (() => {
   const koreanVoice = {voiceURI: 'ko-default', lang: 'ko-KR', name: 'Korean'};
   const englishVoice = {voiceURI: 'en-default', lang: 'en-US', name: 'English'};
+  const alternateEnglish = {voiceURI: 'en-alternate', lang: 'en-GB', name: 'Alternate English'};
   const alternateVoice = {voiceURI: 'ko-alternate', lang: 'ko-KR', name: 'Alternate Korean'};
   const fixture = window.voiceFixture = {
-    utterances: [], synthCancelled: 0, voices: [englishVoice, koreanVoice, alternateVoice],
+    utterances: [], synthCancelled: 0, voices: [englishVoice, koreanVoice, alternateVoice, alternateEnglish],
   };
   window.SpeechRecognition = class {
     start() { fixture.recognition = this; this.onstart(); }
@@ -316,3 +317,31 @@ def test_choose_and_preview_voice_and_use_it_for_replies(page):
     expect(page.locator("#voice-preview")).to_be_enabled()
     expect(state).to_have_text("IDLE")
     expect(page.locator("#activity")).to_have_text("대화 대기 중")
+
+
+def test_korean_and_english_replies_keep_separate_voice_choices(page):
+    open_simulator(page)
+    voice_language = page.locator("#voice-language")
+    voice = page.locator("#voice")
+    # Preserve the English voice picked before preferences were stored by language.
+    page.evaluate("localStorage.setItem('stackchan-v2-voice', 'en-alternate')")
+    page.reload()
+    expect(voice).to_have_value("")
+    expect(page.locator("#current-voice")).to_contain_text("Korean (ko-KR)")
+    voice.select_option("ko-alternate")
+    voice_language.select_option("en-US")
+    expect(voice).to_have_value("en-alternate")
+
+    replies = iter(["좋아요. StackChan 음성을 같이 들어봐요!", "Hello, 스택찬 here. Nice to meet you today!"])
+    page.route("**/api/reply", lambda route: route.fulfill(json={"text": next(replies)}))
+    for index, (expected_voice, locale) in enumerate([
+        ("ko-alternate", "ko-KR"), ("en-alternate", "en-GB"),
+    ]):
+        page.locator("#input").fill("Next reply")
+        page.locator("#send").click()
+        page.wait_for_function(f"() => voiceFixture.utterances.length === {index + 1}")
+        utterance = f"voiceFixture.utterances[{index}]"
+        assert page.evaluate(f"{utterance}.voice.voiceURI") == expected_voice
+        assert page.evaluate(f"{utterance}.lang") == locale
+        page.evaluate(f"{utterance}.onend()")
+        expect(page.locator("#state")).to_have_text("IDLE")

@@ -7,6 +7,21 @@ const speechErrors = {
   'language-not-supported': '이 음성 언어를 브라우저에서 사용할 수 없어요.',
 };
 
+export function baseLanguage(locale) {
+  return locale.toLowerCase().split('-')[0];
+}
+
+export function responseLanguage(text, fallback) {
+  const prose = text.replace(/https?:\/\/\S+/g, '');
+  const hangul = prose.match(/\p{Script=Hangul}/gu)?.length ?? 0;
+  const latin = prose.match(/\p{Script=Latin}/gu)?.length ?? 0;
+  if (hangul && hangul >= latin) return 'ko-KR';
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(prose)) return 'ja-JP';
+  if (/\p{Script=Han}/u.test(prose)) return baseLanguage(fallback) === 'ja' ? 'ja-JP' : 'zh-CN';
+  if (latin && ['ko', 'ja', 'zh'].includes(baseLanguage(fallback))) return 'en-US';
+  return fallback;
+}
+
 export class BrowserSpeech {
   get canListen() {
     return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -24,13 +39,12 @@ export class BrowserSpeech {
     if (this.canSpeak) window.speechSynthesis.addEventListener('voiceschanged', listener);
   }
 
-  voiceFor(text, language, preferredVoice) {
-    const locale = /[가-힣]/.test(text) ? 'ko-KR' : language;
-    const voices = this.voices;
-    const prefix = locale.toLowerCase().split('-')[0];
-    const voice = (preferredVoice && voices.find(candidate => candidate.voiceURI === preferredVoice)) ||
-      voices.find(candidate => candidate.lang.toLowerCase() === locale.toLowerCase()) ||
-      voices.find(candidate => candidate.lang.toLowerCase().split('-')[0] === prefix);
+  voiceFor(locale, preferredVoice) {
+    const prefix = baseLanguage(locale);
+    const voices = this.voices.filter(candidate => baseLanguage(candidate.lang) === prefix);
+    const voice = voices.find(candidate => candidate.voiceURI === preferredVoice) ??
+      voices.find(candidate => candidate.lang.toLowerCase() === locale.toLowerCase()) ??
+      voices[0];
     return {voice, language: voice?.lang ?? locale};
   }
 

@@ -1,3 +1,5 @@
+import {baseLanguage, responseLanguage} from './speech.js';
+
 const preferenceKey = 'stackchan-v2-voice';
 const samples = {
   ko: '안녕, 나는 스택찬이야. 만나서 반가워!',
@@ -16,41 +18,69 @@ export class VoicePicker {
     this.select = select;
     this.language = language;
     this.status = status;
-    this.preferredVoice = '';
+    this.preferences = new Map();
     this.hasPlayed = false;
-    try {
-      this.preferredVoice = localStorage.getItem(preferenceKey) || '';
-    } catch {
-      // The selection still works for the current tab when storage is blocked.
-    }
     select.addEventListener('change', () => {
-      this.preferredVoice = select.value;
+      const code = baseLanguage(language.value);
+      this.preferences.set(code, select.value);
       try {
-        localStorage.setItem(preferenceKey, this.preferredVoice);
+        localStorage.setItem(`${preferenceKey}:${code}`, select.value);
       } catch {
         // Keep the current selection in memory.
       }
       this.showSelection();
     });
-    language.addEventListener('change', () => this.showSelection());
+    language.addEventListener('change', () => {
+      this.hasPlayed = false;
+      this.refresh();
+    });
     speech.onVoicesChanged(() => this.refresh());
     this.refresh();
   }
 
-  resolve(text) {
-    return this.speech.voiceFor(text, this.language.value, this.preferredVoice);
+  preferredVoice(locale) {
+    const code = baseLanguage(locale);
+    if (!this.preferences.has(code)) {
+      let stored = '';
+      try {
+        // A choice saved by V2 before per-language settings is still eligible for its own language.
+        stored = localStorage.getItem(`${preferenceKey}:${code}`) ?? localStorage.getItem(preferenceKey) ?? '';
+      } catch {
+        // Use automatic selection when storage is blocked.
+      }
+      this.preferences.set(code, stored);
+    }
+    return this.preferences.get(code);
+  }
+
+  forLocale(locale) {
+    return this.speech.voiceFor(locale, this.preferredVoice(locale));
+  }
+
+  forReply(text) {
+    return this.forLocale(responseLanguage(text, this.language.value));
   }
 
   sample() {
-    const {language} = this.resolve('');
-    return samples[language.toLowerCase().split('-')[0]] ?? samples.en;
+    return samples[baseLanguage(this.language.value)] ?? 'StackChan';
   }
 
   refresh() {
-    this.select.replaceChildren(new Option('자동 선택', ''), ...this.speech.voices.map(
+    const voices = this.speech.voices;
+    const knownLanguages = new Set([...this.language.options].map(option => baseLanguage(option.value)));
+    const languageNames = new Intl.DisplayNames(['ko'], {type: 'language'});
+    for (const voice of voices) {
+      const code = baseLanguage(voice.lang);
+      if (knownLanguages.has(code)) continue;
+      this.language.add(new Option(languageNames.of(code), voice.lang));
+      knownLanguages.add(code);
+    }
+    const locale = this.language.value;
+    const matching = voices.filter(voice => baseLanguage(voice.lang) === baseLanguage(locale));
+    this.select.replaceChildren(new Option('자동 선택', ''), ...matching.map(
       voice => new Option(voiceLabel(voice), voice.voiceURI),
     ));
-    this.select.value = this.preferredVoice;
+    this.select.value = this.preferredVoice(locale);
     if (this.select.selectedIndex < 0) this.select.value = '';
     if (!this.hasPlayed) this.showSelection();
   }
@@ -58,7 +88,7 @@ export class VoicePicker {
   showSelection() {
     this.hasPlayed = false;
     const label = this.select.value ? '선택한 음성' : '자동 선택';
-    this.status.textContent = `${label} · ${voiceLabel(this.resolve('').voice)}`;
+    this.status.textContent = `${label} · ${voiceLabel(this.forLocale(this.language.value).voice)}`;
   }
 
   showPlayback(voice) {

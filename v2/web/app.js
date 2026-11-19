@@ -18,8 +18,9 @@ const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
 const speech = new BrowserSpeech();
 const voiceSelect = byId('voice');
+const voiceLanguage = byId('voice-language');
 const voicePreview = byId('voice-preview');
-const voicePicker = new VoicePicker(speech, voiceSelect, language, byId('current-voice'));
+const voicePicker = new VoicePicker(speech, voiceSelect, voiceLanguage, byId('current-voice'));
 const activities = {
   IDLE: '대화 대기 중',
   LISTENING: '마이크 입력을 듣는 중',
@@ -75,6 +76,7 @@ function updateControls() {
   byId('stop').disabled = !interaction.busy;
   byId('clear').disabled = !hasHistory && !interaction.busy && !input.value;
   voiceSelect.disabled = interaction.busy || !speech.canSpeak;
+  voiceLanguage.disabled = voiceSelect.disabled;
   voicePreview.disabled = voiceSelect.disabled;
 }
 
@@ -94,8 +96,7 @@ function interrupt(keepDraft = true) {
   updateControls();
 }
 
-async function play(text, operation) {
-  const pronunciation = voicePicker.resolve(text);
+async function play(text, operation, pronunciation) {
   playback = operation;
   activity.textContent = '음성 재생 준비 중';
   try {
@@ -129,7 +130,7 @@ async function submit(text, voiceOperation = null) {
     if (!interaction.isCurrent(operation)) return;
     pendingDraft = null;
     if (tts.checked && speech.canSpeak) {
-      await play(reply, operation);
+      await play(reply, operation, voicePicker.forReply(reply));
     }
     interaction.finish(operation);
   } catch (error) {
@@ -242,7 +243,7 @@ voicePreview.addEventListener('click', async () => {
   const operation = interaction.begin('IDLE');
   if (!operation) return;
   try {
-    await play(voicePicker.sample(), operation);
+    await play(voicePicker.sample(), operation, voicePicker.forLocale(voiceLanguage.value));
     interaction.finish(operation);
   } catch (error) {
     interaction.fail(operation, error.message || '음성을 미리 듣지 못했어요.');
