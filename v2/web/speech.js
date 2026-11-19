@@ -26,8 +26,26 @@ export function responseLanguage(text, fallback) {
 }
 
 export class BrowserSpeech {
+  get recognitionType() {
+    return window.SpeechRecognition || window.webkitSpeechRecognition;
+  }
+
   get canListen() {
-    return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+    return Boolean(this.recognitionType);
+  }
+
+  get canCheckOnDevice() {
+    const recognition = this.recognitionType;
+    return Boolean(recognition && 'processLocally' in recognition.prototype &&
+      typeof recognition.available === 'function' && typeof recognition.install === 'function');
+  }
+
+  checkOnDevice(language) {
+    return this.recognitionType.available({langs: [language], processLocally: true});
+  }
+
+  installOnDevice(language) {
+    return this.recognitionType.install({langs: [language], processLocally: true});
   }
 
   get canSpeak() {
@@ -51,12 +69,13 @@ export class BrowserSpeech {
     return {voice, language: voice?.lang ?? locale};
   }
 
-  listen({language, signal, onTranscript, onTranscribing}) {
-    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  listen({language, processLocally, signal, onTranscript, onTranscribing}) {
+    const Recognition = this.recognitionType;
     const recognition = new Recognition();
     recognition.lang = language;
     recognition.continuous = false;
     recognition.interimResults = true;
+    if (processLocally) recognition.processLocally = true;
 
     function stopRecognition(method) {
       try {

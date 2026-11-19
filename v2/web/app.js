@@ -1,6 +1,7 @@
 import {BehaviorRenderer} from './behavior.js';
 import {Conversation} from './conversation.js';
 import {Interaction} from './interaction.js';
+import {RecognitionOptions} from './recognition-options.js';
 import {BrowserSpeech} from './speech.js';
 import {VoicePicker} from './voice-picker.js';
 
@@ -17,6 +18,9 @@ const errorBox = byId('error');
 const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
 const speech = new BrowserSpeech();
+const recognitionOptions = new RecognitionOptions(
+  speech, language, byId('recognition-options'), byId('recognition-status'), byId('recognition-mode'),
+);
 const voiceSelect = byId('voice');
 const voiceLanguage = byId('voice-language');
 const voicePreview = byId('voice-preview');
@@ -156,6 +160,7 @@ async function startMicrophone() {
     const transcribing = () => interaction.move(operation, 'TRANSCRIBING');
     const {finish, result} = speech.listen({
       language: language.value,
+      processLocally: recognitionOptions.processLocally,
       signal: operation.signal,
       onTranscribing: transcribing,
       onTranscript: text => {

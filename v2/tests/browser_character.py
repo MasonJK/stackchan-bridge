@@ -48,6 +48,31 @@ NO_SPEECH = """
   window.webkitSpeechRecognition = undefined;
   window.SpeechSynthesisUtterance = undefined;
 """
+DEVICE_SPEECH = SPEECH_FIXTURE + """
+(() => {
+  const fixture = window.voiceFixture;
+  fixture.packs = {'ko-KR': 'downloadable'};
+  window.SpeechRecognition = class extends window.SpeechRecognition {
+    get processLocally() { return this.local ?? false; }
+    set processLocally(value) { this.local = value; }
+
+    static async available({langs, processLocally}) {
+      if (!processLocally) return 'unavailable';
+      return fixture.packs[langs[0]] ?? 'unavailable';
+    }
+
+    static install(options) {
+      fixture.installedOptions = options;
+      return new Promise(resolve => {
+        fixture.finishInstall = installed => {
+          if (installed) fixture.packs[options.langs[0]] = 'available';
+          resolve(installed);
+        };
+      });
+    }
+  };
+})();
+"""
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -199,6 +224,53 @@ def test_transcription_timeout_leaves_interim_text_editable_without_sending(page
     draft.press("Enter")
     expect(page.locator(".message.assistant")).to_contain_text("고쳐서 보낸 문장")
     expect(state).to_have_text("IDLE")
+
+
+def test_install_and_use_on_device_recognition_after_browser_timeout(page):
+    page.clock.install()
+    open_simulator(page, DEVICE_SPEECH)
+    status = page.locator("#recognition-status")
+    mode = page.locator("#recognition-mode")
+    state = page.locator("#state")
+    mic = page.locator("#mic")
+    expect(mode).to_have_text("인식 팩 설치")
+    assert not page.evaluate("Boolean(voiceFixture.installedOptions)")
+
+    mic.focus()
+    page.keyboard.down("Space")
+    expect(state).to_have_text("LISTENING")
+    assert not page.evaluate("voiceFixture.recognition.processLocally")
+    page.keyboard.up("Space")
+    expect(state).to_have_text("TRANSCRIBING")
+    page.clock.fast_forward(8100)
+    expect(page.locator("#error")).to_contain_text("음성 인식 결과가 도착하지 않았어요")
+
+    mode.click()
+    expect(status).to_contain_text("설치하는 중")
+    assert page.evaluate("voiceFixture.installedOptions") == {"langs": ["ko-KR"], "processLocally": True}
+    page.evaluate("voiceFixture.finishInstall(false)")
+    expect(mode).to_have_text("설치 다시 시도")
+    mode.click()
+    page.evaluate("voiceFixture.finishInstall(true)")
+    expect(status).to_have_text("기기 내 음성 인식 사용 중")
+
+    mic.focus()
+    page.keyboard.down("Space")
+    expect(state).to_have_text("LISTENING")
+    assert page.evaluate("voiceFixture.recognition.processLocally")
+    assert page.evaluate("voiceFixture.recognition.lang") == "ko-KR"
+    page.keyboard.up("Space")
+    page.evaluate("voiceFixture.transcript('기기에서 인식한 문장', true)")
+    expect(page.locator("#input")).to_have_value("기기에서 인식한 문장")
+    expect(state).to_have_text("IDLE")
+
+    page.locator("#language").select_option("en-US")
+    expect(status).to_contain_text("사용할 수 없어요")
+    expect(mode).to_be_hidden()
+    page.locator("#language").select_option("ko-KR")
+    expect(status).to_have_text("기기 내 음성 인식 사용 중")
+    mode.click()
+    expect(status).to_have_text("Chrome 기본 음성 인식 사용 중")
 
 
 def test_cancel_and_recover_from_request_and_microphone_errors(page):
