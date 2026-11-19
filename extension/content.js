@@ -23,10 +23,19 @@
   ].join(',');
   const COMPOSER_READY = `${READY}, button[type="submit"], button[data-composer-voice-start]`;
   const SIDE_CHAT = '[data-app-shell-focus-area="right-panel"], [data-rail-chat-transcript]';
+  const CONVERSATION_OWNER = 'data-chatgpt-conversation-selection-target';
+  const EXCLUDED_TRANSCRIPT = '[data-rail-chat-transcript], [data-app-action-timeline-scroll][role="presentation"]';
   const ANSWER = [
+    '[data-content-search-unit-key$=":assistant"]',
+    '[data-chatgpt-search-unit-key$=":assistant"]',
     '[data-assistant-markdown-root]',
     '[data-markdown-text-style="assistant-message"]',
     '[data-message-author-role="assistant"] :is(.markdown, .standard-markdown, [data-testid="assistant-message-content"])',
+  ].join(',');
+  const EXCLUDED_ANSWER_TEXT = [
+    '[aria-hidden="true"]', '[hidden]', '[inert]', '.sr-only', '.visually-hidden',
+    '[role="status"]', '[role="progressbar"]', '[role="alert"]', 'button', '[role="button"]',
+    ':is(h1, h2, h3, h4, h5, h6)[data-conversation-role]', 'script', 'style',
   ].join(',');
   const HEARTBEAT_MS = 5000;
   let observation;
@@ -58,7 +67,7 @@
     while (textNodes.nextNode()) {
       const text = textNodes.currentNode;
       const parent = text.parentElement;
-      if (parent.closest('[aria-hidden="true"], [inert], script, style') ||
+      if (parent.closest(EXCLUDED_ANSWER_TEXT) ||
           getComputedStyle(parent).visibility !== 'visible') continue;
       // Measure the rendered range without reading the text.
       range.selectNodeContents(text);
@@ -68,11 +77,10 @@
     return false;
   }
 
-  function latestAnswer() {
-    const answers = document.querySelectorAll(ANSWER);
+  function latestAnswer(answers) {
     for (let index = answers.length - 1; index >= 0; index--) {
       const answer = answers[index];
-      if (!visible(answer) || answer.closest(SIDE_CHAT) || !hasRenderedText(answer)) continue;
+      if (!visible(answer) || !hasRenderedText(answer)) continue;
       const turn = answer.closest('[data-message-author-role="assistant"], [data-turn-key]');
       return turn?.getAttribute('data-message-id') || turn?.getAttribute('data-turn-key') || turn || answer;
     }
@@ -85,7 +93,14 @@
     )?.[1] === conversationId;
     if (!routeMatches()) return false;
 
-    let baseline = latestAnswer();
+    function inConversation(element) {
+      if (element.closest(EXCLUDED_TRANSCRIPT)) return false;
+      const owner = element.closest('[' + CONVERSATION_OWNER + ']');
+      return owner ? owner.getAttribute(CONVERSATION_OWNER) === conversationId : !element.closest(SIDE_CHAT);
+    }
+
+    const answerRoots = () => [...document.querySelectorAll(ANSWER)].filter(inConversation);
+    let baseline = latestAnswer(answerRoots());
     let state;
     let queued;
     let responding = false;
@@ -112,7 +127,8 @@
       }
 
       const form = composer();
-      const answer = latestAnswer();
+      const answers = answerRoots();
+      const answer = latestAnswer(answers);
       const busy = Boolean(form && hasControl(form, STOP));
       const newAnswer = answer !== null && answer !== baseline;
       let next;
@@ -130,7 +146,7 @@
         diagnosis.sample({
           state: next,
           busy,
-          answer_roots: Array.from(document.querySelectorAll(ANSWER)).filter(node => !node.closest(SIDE_CHAT)).length,
+          answer_roots: answers.length,
           rendered_answer: answer !== null,
           new_rendered_answer: newAnswer,
         });
@@ -173,8 +189,9 @@
       characterData: true,
       attributeFilter: [
         'data-testid', 'data-message-author-role', 'data-markdown-text-style', 'data-assistant-markdown-root',
+        'data-content-search-unit-key', 'data-chatgpt-search-unit-key', CONVERSATION_OWNER,
         'data-composer-voice-start', 'data-chatgpt-composer', 'type', 'd', 'aria-label', 'aria-hidden',
-        'hidden', 'inert', 'class',
+        'hidden', 'inert', 'class', 'role',
       ],
     });
     const heartbeat = setInterval(() => inspect(true), HEARTBEAT_MS);
@@ -183,7 +200,7 @@
       id: observationId,
       stop,
       startDiagnosis() {
-        diagnosis = globalThis.createStackchanDiagnosis();
+        diagnosis = globalThis.createStackchanDiagnosis(inConversation);
         inspect();
       },
       diagnosisReport: () => diagnosis?.report() ?? null,

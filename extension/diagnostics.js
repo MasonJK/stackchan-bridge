@@ -1,11 +1,11 @@
 // Loaded in the selected tab's isolated extension world.
-globalThis.createStackchanDiagnosis = function createDiagnosis() {
+globalThis.createStackchanDiagnosis = function createDiagnosis(inConversation) {
   const startedAt = performance.now();
   const phases = [];
   const deliveries = {};
   const changes = {characterData: new Map(), childList: new Map()};
-  const transcript = 'main, [role="main"], [data-thread-find-transcript]';
-  const excluded = 'aside, nav, form, button, [role="button"], [contenteditable], [data-rail-chat-transcript], [data-app-shell-focus-area="right-panel"]';
+  const transcript = 'main, [role="main"], [data-thread-find-transcript], [data-app-action-timeline-scroll][role="region"]';
+  const excluded = 'aside, nav, form, button, [role="button"], [contenteditable="true"]';
   const semanticAttribute = /^data-(?:assistant|chatgpt|conversation|content|markdown|message|role|testid|turn)(?:-[a-z-]{1,40})?$/;
   const roleAttributes = new Set(['data-conversation-role', 'data-message-author-role', 'data-message-role', 'data-role']);
   const semanticTags = new Set(['article', 'blockquote', 'code', 'div', 'h1', 'h2', 'li', 'ol', 'p', 'pre', 'section', 'span', 'ul']);
@@ -53,7 +53,7 @@ globalThis.createStackchanDiagnosis = function createDiagnosis() {
         Array.from(record.addedNodes).find(node => node.nodeType === Node.ELEMENT_NODE && node.isConnected);
       const element = added || (record.type === 'characterData' ? record.target.parentElement : record.target);
       const main = element?.closest(transcript);
-      if (!main || element.closest(excluded)) continue;
+      if (!main || element.closest(excluded) || !inConversation(element)) continue;
       const counts = changes[record.type];
       const shape = path(element, main);
       const timing = counts.get(shape);

@@ -395,6 +395,57 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path, chat_page):
                                 "Synthetic streamed text", "Unrecognized synthetic answer"):
                     assert private not in report_text
 
+                # The signed-in app shell can use a scoped search unit with no Markdown marker.
+                popup.locator("#diagnosis-start").click()
+                expect(popup.locator("#diagnosis-status")).to_contain_text("2분 동안 기록")
+                selected.locator("#fixture-action").click()
+                expect(state).to_have_text("THINKING")
+                selected.evaluate("""async () => {
+                  document.body.insertAdjacentHTML('beforeend', `
+                    <div data-app-shell-focus-area="right-panel">
+                      <div data-app-action-timeline-scroll role="region">
+                        <div data-chatgpt-conversation-selection-target="fixture-selected">
+                          <div data-turn-key="active-user-turn">
+                            <div data-content-search-unit-key="fallback-turn-eight:user">Synthetic prompt</div>
+                            <div data-content-search-unit-key="fallback-turn-eight:assistant">
+                              <h4 data-conversation-role="assistant">ChatGPT said</h4>
+                              <div role="status">Synthetic progress indicator</div>
+                              <div><p id="app-shell-reply"> </p></div>
+                            </div>
+                          </div>
+                        </div>
+                        <div data-chatgpt-conversation-selection-target="fictional-unselected">
+                          <div data-chatgpt-search-unit-key="different:assistant"><p>Other conversation</p></div>
+                        </div>
+                        <div data-chatgpt-conversation-selection-target="fixture-selected" data-rail-chat-transcript>
+                          <div data-content-search-unit-key="side:assistant"><p>Side conversation</p></div>
+                        </div>
+                      </div>
+                      <div data-app-action-timeline-scroll role="presentation">
+                        <div data-chatgpt-conversation-selection-target="fixture-selected">
+                          <div data-content-search-unit-key="duplicate:assistant"><p>Duplicate transcript</p></div>
+                        </div>
+                      </div>
+                    </div>
+                  `);
+                  // Give the extension's mutation debounce time to classify the blank reply.
+                  await new Promise(resolve => setTimeout(resolve, 250));
+                }""")
+                expect(state).to_have_text("THINKING")
+                selected.locator("#app-shell-reply").evaluate(
+                    "node => node.firstChild.appendData('Synthetic app-shell reply')"
+                )
+                expect(state).to_have_text("RESPONDING", timeout=2000)
+                selected.locator("#finish").click()
+                expect(state).to_have_text("WAITING_USER")
+                popup.locator("#diagnosis-report").click()
+                expect(report_field).to_be_visible()
+                report_text = report_field.input_value()
+                report = json.loads(report_text)
+                assert any("data-content-search-unit-key" in path
+                           for path, _ in report["mutations"]["characterData"])
+                assert "fictional-unselected" not in report_text
+
             # A reply first observed after Stop is gone provides no live output signal.
             selected.locator("#fixture-action").click()
             expect(state).to_have_text("THINKING")
