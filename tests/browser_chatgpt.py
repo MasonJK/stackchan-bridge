@@ -446,6 +446,57 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path, chat_page):
                            for path, _ in report["mutations"]["characterData"])
                 assert "fictional-unselected" not in report_text
 
+                selected.evaluate("""() => {
+                  const other = document.createElement('p');
+                  other.id = 'other-diagnosis-target';
+                  other.setAttribute('data-chatgpt-conversation-selection-target', 'fixture-other-id');
+                  other.textContent = 'Other conversation test text';
+                  document.body.append(other);
+
+                  const host = document.createElement('section');
+                  host.setAttribute('data-app-shell-focus-area', 'right-panel');
+                  host.setAttribute('data-reply-surface', 'private-fixture-attribute-value');
+                  document.body.append(host);
+                  const reply = host.attachShadow({mode: 'open'});
+                  reply.innerHTML = '<p id="fixture-picked-answer">Private fixture reply text</p>';
+                }""")
+                popup.evaluate("""() => {
+                  window.close = () => { document.body.dataset.pickerClosed = 'true'; };
+                }""")
+                popup.locator("#diagnosis-pick-answer").click()
+                expect(popup.locator("body")).to_have_attribute("data-picker-closed", "true")
+                selected.locator("#other-diagnosis-target").click()
+                selected.locator("#fixture-picked-answer").click()
+                popup.locator("#diagnosis-report").click()
+                expect(report_field).to_be_visible()
+                picked_text = report_field.input_value()
+                picked = json.loads(picked_text)["picked_answer"]
+                assert picked["status"] == "captured"
+                assert picked["kind"] == "element"
+                assert not picked["in_observed_scope"]
+                assert not picked["known_answer_marker"]
+                assert any(node["tag"] == "shadow-root" for node in picked["hierarchy"])
+                assert any("data-reply-surface" in node.get("attributes", []) for node in picked["hierarchy"])
+                for private in ("fixture-other-id", "fixture-picked-answer",
+                                "private-fixture-attribute-value", "Private fixture reply text"):
+                    assert private not in picked_text
+                expect(state).to_have_text("WAITING_USER")
+
+                selected.evaluate("""() => {
+                  const frame = document.createElement('iframe');
+                  frame.id = 'fixture-reply-frame';
+                  frame.srcdoc = '<p>Synthetic embedded reply</p>';
+                  document.body.append(frame);
+                }""")
+                popup.locator("#diagnosis-pick-answer").click()
+                selected.bring_to_front()
+                selected.frame_locator("#fixture-reply-frame").locator("p").click()
+                popup.locator("#diagnosis-report").click()
+                expect(report_field).to_be_visible()
+                frame_report = json.loads(report_field.input_value())["picked_answer"]
+                assert frame_report["kind"] == "iframe"
+                assert frame_report["hierarchy"][0]["tag"] == "iframe"
+
             # A reply first observed after Stop is gone provides no live output signal.
             selected.locator("#fixture-action").click()
             expect(state).to_have_text("THINKING")

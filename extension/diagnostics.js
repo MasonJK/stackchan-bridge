@@ -9,6 +9,12 @@ globalThis.createStackchanDiagnosis = function createDiagnosis(inConversation) {
   const semanticAttribute = /^data-(?:assistant|chatgpt|conversation|content|markdown|message|role|testid|turn)(?:-[a-z-]{1,40})?$/;
   const roleAttributes = new Set(['data-conversation-role', 'data-message-author-role', 'data-message-role', 'data-role']);
   const semanticTags = new Set(['article', 'blockquote', 'code', 'div', 'h1', 'h2', 'li', 'ol', 'p', 'pre', 'section', 'span', 'ul']);
+  const pickerTags = new Set([...semanticTags, 'aside', 'canvas', 'h3', 'h4', 'h5', 'h6',
+    'iframe', 'main', 'math', 'svg', 'table', 'td']);
+  const pickerClasses = ['assistant-message', 'conversation-turn', 'markdown', 'markdown-body',
+    'message-content', 'prose', 'sr-only', 'standard-markdown', 'text-message', 'whitespace-pre-wrap'];
+  const knownRoles = new Set(['article', 'assistant', 'group', 'log', 'main', 'presentation', 'region', 'status', 'user']);
+  let pickedAnswer;
   let lastPhase;
   let finished = false;
 
@@ -72,11 +78,38 @@ globalThis.createStackchanDiagnosis = function createDiagnosis(inConversation) {
     deliveries[state][status] = (deliveries[state][status] ?? 0) + 1;
   }
 
+  function pickAnswer(path, details) {
+    if (!active()) return;
+    const hierarchy = [];
+    for (const node of path) {
+      if (node instanceof ShadowRoot) {
+        hierarchy.push({tag: 'shadow-root'});
+      } else if (node instanceof Element) {
+        const attributes = node.getAttributeNames()
+          .filter(name => /^data-[a-z-]{1,48}$/.test(name) || name === 'role' || name === 'aria-live')
+          .sort().slice(0, 12);
+        const classes = pickerClasses.filter(name => node.classList.contains(name));
+        const roles = [...roleAttributes, 'role'].map(name => node.getAttribute(name)).filter(role => knownRoles.has(role));
+        if (!hierarchy.length || attributes.length || classes.length || node.matches('main, article, iframe')) {
+          hierarchy.push({
+            tag: pickerTags.has(node.localName) ? node.localName : 'element',
+            attributes,
+            classes,
+            roles: [...new Set(roles)],
+          });
+        }
+      }
+      if (hierarchy.length === 16) break;
+    }
+    pickedAnswer = {status: 'captured', ...details, hierarchy};
+  }
+
   function report() {
     finished = true;
     return {
       phases,
       deliveries,
+      ...(pickedAnswer ? {picked_answer: pickedAnswer} : {}),
       mutations: Object.fromEntries(Object.entries(changes).map(([type, counts]) => [
         type,
         [...counts].sort((first, second) => second[1].count - first[1].count).slice(0, 10),
@@ -84,5 +117,8 @@ globalThis.createStackchanDiagnosis = function createDiagnosis(inConversation) {
     };
   }
 
-  return {active, sample, recordChanges, delivery, report};
+  return {
+    active, sample, recordChanges, delivery, report, pickAnswer,
+    waitForAnswerPick: () => { pickedAnswer = {status: 'awaiting_click'}; },
+  };
 };

@@ -71,6 +71,10 @@ document.getElementById('diagnosis-start').onclick = () => diagnose('진단을 �
   await sendFromActiveTab('diagnosis-start');
   diagnosisStatus.textContent = '2분 동안 기록해요. 새 메시지의 답변이 끝나면 진단 결과 보기를 눌러 주세요.';
 });
+document.getElementById('diagnosis-pick-answer').onclick = () => diagnose('답변의 글자 부분을 한 번 눌러 주세요.', async () => {
+  await sendFromActiveTab('diagnosis-pick-answer');
+  window.close();
+});
 document.getElementById('diagnosis-report').onclick = () => diagnose('진단 결과를 불러오는 중…', async () => {
   const {report} = await sendFromActiveTab('diagnosis-report');
   if (!report) throw new Error('진단 결과가 없어요. 먼저 진단 시작을 눌러 주세요.');
@@ -79,7 +83,9 @@ document.getElementById('diagnosis-report').onclick = () => diagnose('진단 결
   diagnosisResult.hidden = false;
   diagnosisDownload.href = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
   diagnosisDownload.hidden = false;
-  diagnosisStatus.textContent = '아래 결과를 Ctrl+C로 복사하거나 파일로 저장하세요.';
+  diagnosisStatus.textContent = report.picked_answer?.status === 'awaiting_click'
+    ? '답변 클릭이 기록되지 않았어요. 답변 구조 선택을 다시 눌러 주세요.'
+    : '아래 결과를 Ctrl+C로 복사하거나 파일로 저장하세요.';
   diagnosisResult.focus();
   diagnosisResult.select();
 });

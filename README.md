@@ -28,6 +28,8 @@ After updating the project, restart the bridge, reload the extension on `chrome:
 
 If a state is missing, open the extension in the connected ChatGPT tab and click **진단 시작**. Send a test prompt, then click **진단 결과 보기** after the reply finishes. Copy the displayed text, or click **파일로 저장** to download the JSON report. The extension records for up to two minutes and keeps the report in the selected browser document until it is reconnected or closed. The report includes structural marker names, state transitions, and delivery results. The report excludes message contents, page URLs, and conversation IDs.
 
+If the report shows zero answer roots, click **답변 구조 선택** and then click a line of an already visible ChatGPT reply within 30 seconds. Open the popup again and use **진단 결과 보기**. This captures the clicked element's structural ancestry, including open shadow boundaries or an embedded frame host when detected.
+
 ### Current limitations
 
 - Activity is inferred from browser UI structure. Fast turns, in-place regenerations, or new layouts can lack recognizable signals. The simulator shows `UNKNOWN` when the relevant controls are unavailable. The adapter supports regular `/c/...` text chats.

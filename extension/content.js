@@ -105,6 +105,7 @@
     let queued;
     let responding = false;
     let diagnosis;
+    let cancelPick;
 
     function send(next, detached = false) {
       const capture = diagnosis;
@@ -158,6 +159,7 @@
     }
 
     function stop() {
+      cancelPick?.();
       if (diagnosis && routeMatches()) {
         stoppedDiagnosis = {id: observationId, report: diagnosis.report()};
       }
@@ -196,14 +198,69 @@
     });
     const heartbeat = setInterval(() => inspect(true), HEARTBEAT_MS);
     window.addEventListener('pagehide', detach);
+
+    function startDiagnosis() {
+      cancelPick?.();
+      diagnosis = globalThis.createStackchanDiagnosis(inConversation);
+      inspect();
+    }
+
+    function pickAnswer() {
+      startDiagnosis();
+      diagnosis.waitForAnswerPick();
+      const controller = new AbortController();
+      const timeout = setTimeout(() => cancelPick?.(), 30000);
+      cancelPick = () => {
+        clearTimeout(timeout);
+        controller.abort();
+        cancelPick = undefined;
+      };
+
+      function capture(path, kind) {
+        if (controller.signal.aborted || !routeMatches()) return;
+        const elements = path.filter(node => node instanceof Element);
+        const target = elements[0];
+        const owner = elements.find(node => node.hasAttribute(CONVERSATION_OWNER));
+        if (!target || (owner && owner.getAttribute(CONVERSATION_OWNER) !== conversationId)) return;
+        diagnosis.pickAnswer(path, {
+          kind,
+          in_observed_scope: kind === 'element' && target.getRootNode() === document && inConversation(target),
+          known_answer_marker: elements.some(node => node.matches(ANSWER)),
+        });
+        cancelPick?.();
+      }
+
+      const options = {capture: true, signal: controller.signal};
+      document.addEventListener('click', event => {
+        if (!event.isTrusted) return;
+        const path = event.composedPath();
+        if (path.some(node => node instanceof Element &&
+            node.matches('button, a, nav, form, [role="button"], [contenteditable="true"]'))) return;
+        capture(path, 'element');
+      }, options);
+
+      const previousFocus = document.activeElement;
+      window.addEventListener('blur', () => {
+        // A click in an embedded frame does not bubble to the conversation document.
+        setTimeout(() => {
+          const frame = document.activeElement;
+          if (frame === previousFocus || frame?.localName !== 'iframe') return;
+          const path = [];
+          for (let node = frame; node; node = node.parentElement) path.push(node);
+          capture(path, 'iframe');
+        }, 0);
+      }, options);
+    }
+
     observation = {
       id: observationId,
       stop,
-      startDiagnosis() {
-        diagnosis = globalThis.createStackchanDiagnosis(inConversation);
-        inspect();
+      startDiagnosis,
+      pickAnswer,
+      diagnosisReport() {
+        cancelPick?.();
+        return diagnosis?.report() ?? null;
       },
-      diagnosisReport: () => diagnosis?.report() ?? null,
     };
     inspect();
     return true;
@@ -221,6 +278,9 @@
     } else if (observation?.id === message.observationId) {
       if (message.type === 'diagnosis-start') {
         observation.startDiagnosis();
+        respond(true);
+      } else if (message.type === 'diagnosis-pick-answer') {
+        observation.pickAnswer();
         respond(true);
       } else if (message.type === 'diagnosis-report') {
         respond(observation.diagnosisReport());

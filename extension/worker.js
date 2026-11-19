@@ -98,6 +98,7 @@ async function handle(message, sender) {
     case 'diagnostics-capability':
       return {ok: true};
     case 'diagnosis-start':
+    case 'diagnosis-pick-answer':
     case 'diagnosis-report': {
       const tab = await chrome.tabs.get(message.tabId).catch(() => null);
       if (!binding || binding.tabId !== tab?.id || chatId(tab.url) !== binding.target.conversation_id) {
@@ -105,7 +106,7 @@ async function handle(message, sender) {
       }
       const local = await tellTab(binding, {type: message.type}).catch(() => undefined);
       if (local === undefined) throw new Error('이 채팅 연결을 다시 누른 뒤 진단을 시작해 주세요.');
-      if (message.type === 'diagnosis-start') return {ok: true};
+      if (message.type !== 'diagnosis-report') return {ok: true};
       if (!local) throw new Error('먼저 진단 시작을 눌러 주세요.');
 
       const server = await request('/api/state').catch(() => null);
