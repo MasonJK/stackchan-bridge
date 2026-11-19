@@ -1,6 +1,12 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8" />
-<style>body{font:14px system-ui;min-width:265px;padding:14px;color:#213044}h2{font-size:16px;margin:0 0 10px}button{border:0;padding:9px 12px;border-radius:7px;cursor:pointer;background:#246be8;color:white;margin:3px}#disconnect{background:#ebedf1;color:#34465a}#status{line-height:1.6;overflow-wrap:anywhere}</style></head>
+<style>body{font:14px system-ui;min-width:275px;padding:14px;color:#213044}h2{font-size:16px;margin:0 0 10px}button{border:0;padding:9px 12px;border-radius:7px;cursor:pointer;background:#246be8;color:white;margin:3px}button.secondary{background:#ebedf1;color:#34465a}#status,#diagnosis-status{line-height:1.6;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%;resize:vertical}</style></head>
 <body><h2>Stack-chan Bridge</h2><p id="status">Checking current tab...</p>
-<button id="connect">이 채팅 연결</button><button id="disconnect">연결 해제</button>
+<button id="connect">이 채팅 연결</button><button id="disconnect" class="secondary">연결 해제</button>
+<div>
+  <button id="diagnosis-start" class="secondary">진단 시작</button>
+  <button id="diagnosis-report" class="secondary">진단 결과 복사</button>
+  <p id="diagnosis-status" role="status" hidden></p>
+  <textarea id="diagnosis-result" aria-label="진단 결과" rows="5" readonly hidden></textarea>
+</div>
 <p style="font-size:11px;color:#768090">Local-only · No conversation text sent</p>
 <script src="popup.js"></script></body></html>

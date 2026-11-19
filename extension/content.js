@@ -30,6 +30,7 @@
   ].join(',');
   const HEARTBEAT_MS = 5000;
   let observation;
+  let stoppedDiagnosis;
 
   function visible(element) {
     return element.getClientRects().length > 0 && !element.closest('[aria-hidden="true"], [inert]') &&
@@ -88,13 +89,18 @@
     let state;
     let queued;
     let responding = false;
+    let diagnosis;
 
     function send(next, detached = false) {
+      const capture = diagnosis;
       chrome.runtime.sendMessage({type: 'activity', observationId, state: next, detached})
         .then(result => {
+          capture?.delivery(next, result?.accepted === true ? 'accepted' :
+            result?.accepted === false ? 'rejected' : 'failed');
           if (result?.accepted === false && observation?.id === observationId) stop();
         })
         .catch(() => {
+          capture?.delivery(next, 'failed');
           // The heartbeat retries after a transient connection failure.
         });
     }
@@ -107,9 +113,11 @@
 
       const form = composer();
       const answer = latestAnswer();
+      const busy = Boolean(form && hasControl(form, STOP));
+      const newAnswer = answer !== null && answer !== baseline;
       let next;
-      if (form && hasControl(form, STOP)) {
-        responding ||= answer !== null && answer !== baseline;
+      if (busy) {
+        responding ||= newAnswer;
         next = responding ? 'RESPONDING' : 'THINKING';
       } else {
         baseline = answer;
@@ -118,6 +126,15 @@
           ? 'WAITING_USER' : 'UNKNOWN';
       }
 
+      if (diagnosis?.active()) {
+        diagnosis.sample({
+          state: next,
+          busy,
+          answer_roots: Array.from(document.querySelectorAll(ANSWER)).filter(node => !node.closest(SIDE_CHAT)).length,
+          rendered_answer: answer !== null,
+          new_rendered_answer: newAnswer,
+        });
+      }
       if (heartbeat || next !== state) {
         state = next;
         send(next);
@@ -125,6 +142,9 @@
     }
 
     function stop() {
+      if (diagnosis && routeMatches()) {
+        stoppedDiagnosis = {id: observationId, report: diagnosis.report()};
+      }
       observer.disconnect();
       clearTimeout(queued);
       clearInterval(heartbeat);
@@ -138,6 +158,7 @@
     }
 
     const observer = new MutationObserver(records => {
+      if (diagnosis && routeMatches()) diagnosis.recordChanges(records);
       if (queued !== undefined || !records.some(record => record.type !== 'characterData' ||
           record.target.parentElement?.closest(ANSWER))) return;
       queued = setTimeout(() => {
@@ -158,7 +179,15 @@
     });
     const heartbeat = setInterval(() => inspect(true), HEARTBEAT_MS);
     window.addEventListener('pagehide', detach);
-    observation = {id: observationId, stop};
+    observation = {
+      id: observationId,
+      stop,
+      startDiagnosis() {
+        diagnosis = globalThis.createStackchanDiagnosis();
+        inspect();
+      },
+      diagnosisReport: () => diagnosis?.report() ?? null,
+    };
     inspect();
     return true;
   }
@@ -167,10 +196,20 @@
     if (sender.id !== chrome.runtime.id) return;
     if (message.type === 'observe') {
       observation?.stop();
+      stoppedDiagnosis = undefined;
       respond(observe(message.conversationId, message.observationId));
     } else if (message.type === 'stop' && observation?.id === message.observationId) {
       observation.stop();
       respond(true);
+    } else if (observation?.id === message.observationId) {
+      if (message.type === 'diagnosis-start') {
+        observation.startDiagnosis();
+        respond(true);
+      } else if (message.type === 'diagnosis-report') {
+        respond(observation.diagnosisReport());
+      }
+    } else if (message.type === 'diagnosis-report' && stoppedDiagnosis?.id === message.observationId) {
+      respond(stoppedDiagnosis.report);
     }
   });
 })();

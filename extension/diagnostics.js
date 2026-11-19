@@ -1,0 +1,84 @@
+// Loaded in the selected tab's isolated extension world.
+globalThis.createStackchanDiagnosis = function createDiagnosis() {
+  const startedAt = performance.now();
+  const phases = [];
+  const deliveries = {};
+  const changes = {characterData: new Map(), childList: new Map()};
+  const transcript = 'main, [role="main"], [data-thread-find-transcript]';
+  const excluded = 'aside, nav, form, button, [role="button"], [contenteditable], [data-rail-chat-transcript], [data-app-shell-focus-area="right-panel"]';
+  const semanticAttribute = /^data-(?:assistant|chatgpt|conversation|content|markdown|message|role|testid|turn)(?:-[a-z-]{1,40})?$/;
+  const roleAttributes = new Set(['data-conversation-role', 'data-message-author-role', 'data-message-role', 'data-role']);
+  const semanticTags = new Set(['article', 'blockquote', 'code', 'div', 'h1', 'h2', 'li', 'ol', 'p', 'pre', 'section', 'span', 'ul']);
+  let lastPhase;
+  let finished = false;
+
+  function active() {
+    return !finished && performance.now() - startedAt < 120000;
+  }
+
+  function sample(phase) {
+    if (!active()) return;
+    const key = JSON.stringify(phase);
+    if (key === lastPhase) return;
+    lastPhase = key;
+    if (phases.length < 30) {
+      phases.push({ms: Math.round(performance.now() - startedAt), ...phase});
+    }
+  }
+
+  function path(element, main) {
+    const parts = [];
+    for (let node = element; node && node !== main; node = node.parentElement) {
+      const attrs = node.getAttributeNames().filter(name => semanticAttribute.test(name)).sort();
+      const tag = semanticTags.has(node.localName) ? node.localName : 'element';
+      // Keep the mutation site's tag and ancestor structural attributes only.
+      if (node === element || attrs.length) {
+        const markers = attrs.slice(0, 6).map(name => {
+          const role = roleAttributes.has(name) ? node.getAttribute(name) : null;
+          return '[' + name + (role === 'assistant' || role === 'user' ? '=' + role : '') + ']';
+        });
+        parts.push(tag + markers.join(''));
+      }
+      if (parts.length === 5) break;
+    }
+    return parts.join(' < ');
+  }
+
+  function recordChanges(records) {
+    if (!active()) return;
+    for (const record of records.slice(0, 80)) {
+      if (!Object.hasOwn(changes, record.type)) continue;
+      const added = record.type === 'childList' &&
+        Array.from(record.addedNodes).find(node => node.nodeType === Node.ELEMENT_NODE && node.isConnected);
+      const element = added ||
+        (record.target.nodeType === Node.TEXT_NODE ? record.target.parentElement : record.target);
+      const main = element?.closest(transcript);
+      if (!main || element.closest(excluded)) continue;
+      const counts = changes[record.type];
+      const shape = path(element, main);
+      if (counts.has(shape) || counts.size < 40) {
+        counts.set(shape, (counts.get(shape) ?? 0) + 1);
+      }
+    }
+  }
+
+  function delivery(state, status) {
+    if (!active()) return;
+    deliveries[state] ??= {};
+    deliveries[state][status] = (deliveries[state][status] ?? 0) + 1;
+  }
+
+  function report() {
+    finished = true;
+    return {
+      phases,
+      deliveries,
+      mutations: Object.fromEntries(Object.entries(changes).map(([type, counts]) => [
+        type,
+        [...counts].sort((first, second) => second[1] - first[1]).slice(0, 10),
+      ])),
+    };
+  }
+
+  return {active, sample, recordChanges, delivery, report};
+};

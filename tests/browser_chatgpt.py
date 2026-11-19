@@ -280,12 +280,33 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path, chat_page):
             expect(robot).to_have_attribute("data-expression", "attentive")
 
             if chat_page == CURRENT_FIXTURE:
+                tab_id = worker.evaluate("async () => (await chrome.storage.session.get('binding')).binding.tabId")
+                popup = context.new_page()
+                popup.goto(f"chrome-extension://{extension_id}/popup.html")
+                refused = popup.evaluate("""async () => {
+                  const tab = await chrome.tabs.getCurrent();
+                  return chrome.runtime.sendMessage({type: 'diagnosis-start', tabId: tab.id});
+                }""")
+                assert "error" in refused
+                popup.evaluate("""tabId => {
+                  chrome.tabs.query = async () => [{id: tabId}];
+                  navigator.clipboard.writeText = async () => { throw new Error('Clipboard denied in test'); };
+                }""", tab_id)
+                popup.locator("#diagnosis-start").click()
+                expect(popup.locator("#diagnosis-status")).to_contain_text("2분 동안 기록")
+
                 # The live ChatGPT renderer mounts its answer root before it has text.
                 selected.locator("#messages").evaluate("""messages => {
                   messages.insertAdjacentHTML('beforeend',
-                    '<div data-assistant-markdown-root><p id="streaming-fixture"> </p></div>');
+                    '<div data-assistant-markdown-root="private-fixture-value"><p id="streaming-fixture"> </p></div>');
                 }""")
                 selected.locator("#fixture-action").click()
+                expect(state).to_have_text("THINKING")
+                selected.locator("#messages").evaluate("""messages => {
+                  messages.insertAdjacentHTML('beforeend',
+                    '<section data-conversation-role="assistant"><p id="unrecognized-fixture"> </p></section>');
+                  messages.querySelector('#unrecognized-fixture').firstChild.appendData('Unrecognized synthetic answer');
+                }""")
                 expect(state).to_have_text("THINKING")
                 selected.locator("#streaming-fixture").evaluate(
                     "node => node.firstChild.appendData('Synthetic streamed text')"
@@ -294,6 +315,22 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path, chat_page):
                 expect(robot).to_have_attribute("data-expression", "speaking")
                 selected.locator("#finish").click()
                 expect(state).to_have_text("WAITING_USER")
+
+                popup.locator("#diagnosis-report").click()
+                report_field = popup.locator("#diagnosis-result")
+                expect(report_field).to_be_visible()
+                report_text = report_field.input_value()
+                report = json.loads(report_text)
+                assert report["bridge_state"] == "WAITING_USER"
+                assert report["deliveries"]["RESPONDING"]["accepted"] >= 1
+                assert [phase["state"] for phase in report["phases"] if phase["busy"]][-1] == "RESPONDING"
+                assert any("data-assistant-markdown-root" in path
+                           for path, _ in report["mutations"]["characterData"])
+                assert any("data-conversation-role=assistant" in path
+                           for path, _ in report["mutations"]["characterData"])
+                for private in (selected.url, "fixture-selected", "private-fixture-value",
+                                "Synthetic streamed text", "Unrecognized synthetic answer"):
+                    assert private not in report_text
 
             # A reply first observed after Stop is gone provides no live output signal.
             selected.locator("#fixture-action").click()

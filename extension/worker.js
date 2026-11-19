@@ -37,7 +37,7 @@ async function select(tabId, previous) {
   if (!id) throw new Error('Open a https://chatgpt.com/c/... conversation first.');
   const [injected] = await chrome.scripting.executeScript({
     target: {tabId},
-    files: ['content.js'],
+    files: ['diagnostics.js', 'content.js'],
   });
   const binding = {
     target: {provider: 'chatgpt_web', conversation_id: id},
@@ -95,6 +95,30 @@ async function handle(message, sender) {
       return {ok: true};
     case 'status':
       return request('/api/state');
+    case 'diagnosis-start':
+    case 'diagnosis-report': {
+      const tab = await chrome.tabs.get(message.tabId).catch(() => null);
+      if (!binding || binding.tabId !== tab?.id || chatId(tab.url) !== binding.target.conversation_id) {
+        throw new Error('진단할 ChatGPT 탭에서 이 채팅 연결을 눌러 주세요.');
+      }
+      const local = await tellTab(binding, {type: message.type}).catch(() => undefined);
+      if (local === undefined) throw new Error('이 채팅 연결을 다시 누른 뒤 진단을 시작해 주세요.');
+      if (message.type === 'diagnosis-start') return {ok: true};
+      if (!local) throw new Error('먼저 진단 시작을 눌러 주세요.');
+
+      const server = await request('/api/state').catch(() => null);
+      const selected = server?.target?.provider === binding.target.provider &&
+        server.target.conversation_id === binding.target.conversation_id;
+      const bridgeState = selected && STATES.has(server.state) ? server.state :
+        server ? 'different_target' : 'unavailable';
+      return {
+        report: {
+          extension_version: chrome.runtime.getManifest().version,
+          bridge_state: bridgeState,
+          ...local,
+        },
+      };
+    }
     default:
       return {error: 'Unknown message'};
   }
