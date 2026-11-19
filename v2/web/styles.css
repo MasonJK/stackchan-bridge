@@ -28,7 +28,7 @@ h1 { display: flex; align-items: center; gap: 9px; font-size: clamp(1.25rem, 2.5
 .stage, .chat { min-width: 0; border-radius: 22px; min-height: 625px; }
 .stage {
   --accent: #a4ede1;
-  display: grid; grid-template-rows: 1fr auto; overflow: hidden;
+  display: grid; grid-template-rows: 1fr auto auto; overflow: hidden;
   background: #172a40; color: #d3e4f0; border: 1px solid #263c54;
 }
 .stage-grid {
@@ -42,6 +42,11 @@ h1 { display: flex; align-items: center; gap: 9px; font-size: clamp(1.25rem, 2.5
   mask-image: radial-gradient(ellipse, transparent 25%, black);
 }
 .bot { width: min(100%, 342px); height: auto; overflow: visible; }
+.gaze-head {
+  transform-origin: 160px 208px;
+  transform: perspective(600px) rotateY(var(--gaze-yaw, 0deg)) rotateX(var(--gaze-pitch, 0deg));
+  transition: transform .16s ease-out;
+}
 .head { transform-origin: 160px 208px; transition: transform .26s ease-out; }
 .features { fill: #183647; }
 .cheek { fill: #68b9bb; opacity: .6; }
@@ -58,6 +63,12 @@ h1 { display: flex; align-items: center; gap: 9px; font-size: clamp(1.25rem, 2.5
   font: 600 .75rem ui-monospace, monospace;
 }
 .state::before { content: ""; display: inline-block; background: currentColor; width: 7px; height: 7px; border-radius: 50%; }
+.camera-controls { padding: 12px 19px 15px; border-top: 1px solid #354c64; font-size: .82rem; }
+.camera-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
+.camera-actions label { display: inline-flex; gap: 4px; align-items: center; }
+.camera-actions input { accent-color: #317b77; }
+#camera-status { margin-top: 8px; color: #c6d7e5; overflow-wrap: anywhere; }
+#camera-video { display: block; width: 100%; max-height: 185px; object-fit: contain; margin-top: 10px; border-radius: 10px; transform: scaleX(-1); background: #102134; }
 
 [data-behavior="idle"] .head { animation: drift 12s ease-in-out infinite; }
 [data-behavior="idle"] .eye { animation: blink 6s infinite; }
@@ -136,4 +147,5 @@ textarea { display: block; width: 100%; min-height: 58px; max-height: 180px; res
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .gaze-head { transform: none; }
 }

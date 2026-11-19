@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>StackChan V2</title>
+  <title>StackChan V2.2</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/assets/styles.css">
 </head>
 <body>
   <header class="top">
-    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2</span></h1>
+    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2.2</span></h1>
     <div id="model" class="model" aria-live="polite">모델 연결 확인 중</div>
   </header>
   <main class="layout">
@@ -29,7 +29,7 @@
           <rect x="142" y="198" width="36" height="43" rx="13" fill="#8096aa"/>
           <rect x="142" y="249" width="36" height="4" rx="2" fill="#7795a6"/>
           <circle cx="160" cy="251" r="3" fill="#72efe2"/>
-          <g class="head">
+          <g class="gaze-head"><g class="head">
             <path d="M43 110h-8c-8 0-13 6-13 14v32c0 8 5 13 13 13h8m234-59h8c8 0 13 6 13 14v32c0 8-5 13-13 13h-8" fill="#87a4b8" stroke="#b5c7d6" stroke-width="3"/>
             <rect x="39" y="43" width="242" height="178" rx="49" fill="url(#shell)" stroke="#d4e1eb" stroke-width="4"/>
             <rect x="53" y="56" width="214" height="151" rx="37" fill="#243d51"/>
@@ -46,12 +46,21 @@
               <path class="mouth confused" d="M147 163q9-13 16-5q4 4 10 0"/>
               <ellipse class="talk" cx="160" cy="157" rx="13" ry="11"/>
             </g>
-          </g>
+          </g></g>
         </svg>
       </div>
       <div class="stage-status">
         <span id="state" class="state" role="status">IDLE</span>
         <span id="activity">대화 대기 중</span>
+      </div>
+      <div class="camera-controls">
+        <div class="camera-actions">
+          <button class="quiet" id="camera-start" type="button">카메라 켜기</button>
+          <button class="quiet" id="camera-stop" type="button" disabled>카메라 끄기</button>
+          <label><input id="camera-preview" type="checkbox" disabled> 미리 보기</label>
+        </div>
+        <p id="camera-status" role="status">카메라 꺼짐</p>
+        <video id="camera-video" muted playsinline hidden aria-label="좌우 반전 카메라 미리 보기"></video>
       </div>
     </section>
 

@@ -29,3 +29,10 @@ Track each milestone and reproducible bugs through GitHub Issues. Open feature b
 
 - [ ] Add explicit session-to-device mappings and a persistent target list
 - [ ] Extend gesture variety and evaluate multiple-conversation arbitration
+
+## V2.2 · Webcam perception and gaze
+
+- [x] Opt-in webcam preview and browser-side face detection
+- [x] Single-target tracking, temporary loss handling, and smoothed gaze alongside dialogue animations
+- [x] Automated camera, gaze, and voice interaction coverage
+- [ ] Accept the Windows 11 Chrome scenario with a physical webcam

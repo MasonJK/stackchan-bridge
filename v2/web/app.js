@@ -1,4 +1,5 @@
 import {BehaviorRenderer} from './behavior.js';
+import {attachCameraControls} from './camera-view.js';
 import {Conversation} from './conversation.js';
 import {Interaction} from './interaction.js';
 import {LocalKoreanSpeech} from './local-korean-speech.js';
@@ -18,6 +19,7 @@ const announcer = byId('announcer');
 const errorBox = byId('error');
 const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
+attachCameraControls(renderer);
 const speech = new BrowserSpeech();
 const koreanSpeech = new LocalKoreanSpeech();
 const recognitionOptions = new RecognitionOptions(
