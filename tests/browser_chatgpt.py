@@ -12,7 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = "http://127.0.0.1:8765"
-FIXTURE = """
+LEGACY_FIXTURE = """
 <!doctype html>
 <main>
   <div id="messages">
@@ -22,7 +22,7 @@ FIXTURE = """
   </div>
   <form data-chatgpt-composer>
     <textarea id="prompt-textarea"></textarea>
-    <button data-testid="send-button">Send</button>
+    <button id="fixture-action" data-testid="send-button">Send</button>
   </form>
   <button id="show-answer">Show fixture answer</button>
   <button id="finish">Finish fixture generation</button>
@@ -49,6 +49,67 @@ FIXTURE = """
     `);
   };
   document.querySelector('#finish').onclick = () => setBusy(false);
+</script>
+"""
+
+CURRENT_FIXTURE = """
+<!doctype html>
+<main>
+  <div id="messages">
+    <div data-turn-key="first">
+      <div data-markdown-text-style="assistant-message"><p>Earlier synthetic answer</p></div>
+    </div>
+  </div>
+  <form data-chatgpt-composer>
+    <div data-composer-markdown contenteditable="true" role="textbox"></div>
+    <button id="fixture-action" type="button" class="size-token-button-composer"
+            data-composer-voice-start="true" aria-label="음성 대화 시작">Voice</button>
+  </form>
+  <button id="show-answer">Show fixture answer</button>
+  <button id="finish">Finish fixture generation</button>
+</main>
+<aside data-app-shell-focus-area="right-panel">
+  <form data-chatgpt-composer><button aria-label="Stop">Stop side chat</button></form>
+  <div data-markdown-text-style="assistant-message"><p>Synthetic side chat</p></div>
+</aside>
+<script>
+  const form = document.querySelector('form');
+  const prompt = form.querySelector('[data-composer-markdown]');
+  const control = form.querySelector('button');
+  let busy = false;
+
+  function updateControl() {
+    if (busy) {
+      control.type = 'button';
+      control.removeAttribute('data-composer-voice-start');
+      control.setAttribute('aria-label', '멈추기');
+      control.innerHTML = '<svg class="icon-primary-action" viewBox="0 0 20 20" width="18"><path d="M4.5 5.75C4.5 5.05964 5.05964 4.5 5.75 4.5H14.25V15.5H4.5Z"/></svg>';
+    } else {
+      const draft = Boolean(prompt.textContent);
+      control.type = draft ? 'submit' : 'button';
+      control.toggleAttribute('data-composer-voice-start', !draft);
+      control.setAttribute('aria-label', draft ? '전송' : '음성 대화 시작');
+      control.textContent = draft ? 'Send' : 'Voice';
+    }
+  }
+
+  prompt.addEventListener('input', updateControl);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    busy = true;
+    updateControl();
+  });
+  document.querySelector('#show-answer').onclick = () => {
+    document.querySelector('#messages').insertAdjacentHTML('beforeend', `
+      <div data-turn-key="second">
+        <div data-markdown-text-style="assistant-message"><p>Synthetic response</p></div>
+      </div>
+    `);
+  };
+  document.querySelector('#finish').onclick = () => {
+    busy = false;
+    updateControl();
+  };
 </script>
 """
 
@@ -135,7 +196,11 @@ def select_from_toolbar(browser, chat, extension_id):
     })
 
 
-def test_selected_chat_drives_the_simulator(bridge_server, tmp_path):
+@pytest.mark.parametrize("chat_page", [
+    pytest.param(LEGACY_FIXTURE, id="legacy"),
+    pytest.param(CURRENT_FIXTURE, id="current"),
+])
+def test_selected_chat_drives_the_simulator(bridge_server, tmp_path, chat_page):
     extension = ROOT / "extension"
     with sync_playwright() as playwright:
         context = playwright.chromium.launch_persistent_context(
@@ -162,7 +227,7 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path):
 
             context.on("request", record_activity)
             context.route("https://chatgpt.com/**", lambda route: route.fulfill(
-                content_type="text/html", body=FIXTURE,
+                content_type="text/html", body=chat_page,
             ))
 
             simulator = context.new_page()
@@ -185,15 +250,20 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path):
             expect(simulator.locator("#target")).to_contain_text("fixture-selected")
             expect(simulator.locator("#send")).to_be_disabled()
 
-            selected.get_by_test_id("send-button").click()  # Empty submission leaves the composer ready.
+            simulator.locator("#url").fill(selected.url)
+            simulator.locator("#select").click()
+            expect(simulator.locator("#notice")).to_contain_text("채팅을 선택했어")
+            expect(state).to_have_text("WAITING_USER")
+
+            selected.locator("#fixture-action").click()
             for chat in (other, duplicate):
-                chat.locator("#prompt-textarea").fill("Synthetic prompt in an unselected tab")
-                chat.get_by_test_id("send-button").click()
+                chat.locator("textarea, [data-composer-markdown]").fill("Synthetic prompt in an unselected tab")
+                chat.locator("#fixture-action").click()
                 chat.locator("#show-answer").click()
             expect(state).to_have_text("WAITING_USER")
 
-            selected.locator("#prompt-textarea").fill("Synthetic prompt in the selected tab")
-            selected.get_by_test_id("send-button").click()
+            selected.locator("textarea, [data-composer-markdown]").fill("Synthetic prompt in the selected tab")
+            selected.locator("#fixture-action").click()
             expect(state).to_have_text("THINKING")
             expect(robot).to_have_attribute("data-expression", "thoughtful")
             simulator.wait_for_function(r"""() => {
@@ -208,12 +278,12 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path):
             expect(state).to_have_text("WAITING_USER")
             expect(robot).to_have_attribute("data-expression", "attentive")
 
-            selected.locator("form").evaluate("form => { form.hidden = true; }")
+            selected.locator("main form").evaluate("form => { form.hidden = true; }")
             expect(state).to_have_text("UNKNOWN")
-            selected.locator("form").evaluate("form => { form.hidden = false; }")
+            selected.locator("main form").evaluate("form => { form.hidden = false; }")
             expect(state).to_have_text("WAITING_USER")
             selected.evaluate("history.pushState({}, '', '/c/fixture-moved')")
-            selected.get_by_test_id("send-button").click()
+            selected.locator("#fixture-action").click()
             expect(state).to_have_text("UNKNOWN")
             expect(simulator.locator("#target")).to_contain_text("fixture-selected")
 

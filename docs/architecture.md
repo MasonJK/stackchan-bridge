@@ -16,7 +16,7 @@ flowchart LR
 
 A conversation key is a provider and a conversation ID. The Chrome popup gets explicit access to one tab through Chrome's `activeTab` permission. The adapter binds the selection to the main document of that tab and creates a UUID for that observation. Reloading or navigating away ends the observation. Another tab, including a duplicate of the selected conversation, needs its own explicit selection.
 
-The ChatGPT adapter watches known browser controls and answer markup. It uses element presence, layout visibility, and local assistant element identity to distinguish new answer markup from history. It reads no message strings and sends no page URLs, titles, cookies, or tokens. A copied ID selects a target but does not start an observation.
+The ChatGPT adapter watches the main composer's submit, voice-start, and Stop controls, and recognizes current and legacy assistant markup. It uses element presence, layout visibility, and local assistant element identity to distinguish new answer markup from history. It reads no message strings and sends no page URLs, titles, cookies, or tokens. A copied ID selects a target but does not start an observation.
 
 ## Agent Bridge Server
 

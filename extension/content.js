@@ -6,9 +6,14 @@
   const STOP = [
     'button[data-testid="stop-button"]',
     'button[data-testid="stop-button-chatgpt"]',
+    'button[aria-label="Stop"]',
     'button[aria-label="Stop generating"]',
     'button[aria-label="Stop response"]',
+    'button[aria-label="Stop streaming"]',
+    'button[aria-label="중지"]',
     'button[aria-label="응답 중지"]',
+    // Current ChatGPT uses the square Stop icon in the primary composer action.
+    'button.size-token-button-composer[type="button"]:has(svg.icon-primary-action > path[d^="M4.5 5.75C4.5 5.05964"])',
   ].join(',');
   const READY = [
     'button[data-testid="send-button"]',
@@ -16,27 +21,44 @@
     'button[data-testid="voice-mode-button"]',
     'button[aria-label="Start voice mode"]',
   ].join(',');
-  const COMPOSER = '#prompt-textarea, form[data-chatgpt-composer]';
-  const ASSISTANT = '[data-message-author-role="assistant"]';
-  const ANSWER = '.markdown, .standard-markdown, [data-testid="assistant-message-content"]';
+  const COMPOSER_READY = `${READY}, button[type="submit"], button[data-composer-voice-start]`;
+  const SIDE_CHAT = '[data-app-shell-focus-area="right-panel"], [data-rail-chat-transcript]';
+  const ANSWER = [
+    '[data-markdown-text-style="assistant-message"]',
+    '[data-message-author-role="assistant"] :is(.markdown, .standard-markdown, [data-testid="assistant-message-content"])',
+  ].join(',');
   const HEARTBEAT_MS = 5000;
   let observation;
 
   function visible(element) {
-    return element.getClientRects().length > 0 && !element.closest('[aria-hidden="true"]');
+    return element.getClientRects().length > 0 && !element.closest('[aria-hidden="true"], [inert]') &&
+      getComputedStyle(element).visibility === 'visible';
   }
 
-  function hasControl(selector) {
-    return Array.from(document.querySelectorAll(selector)).some(visible);
+  function composer() {
+    const forms = Array.from(document.querySelectorAll('form[data-chatgpt-composer]'))
+      .filter(form => visible(form) && !form.closest(SIDE_CHAT));
+    if (forms.length) return forms.length === 1 ? forms[0] : null;
+    const legacyInput = document.getElementById('prompt-textarea');
+    return legacyInput && visible(legacyInput) && !legacyInput.closest(SIDE_CHAT)
+      ? legacyInput.closest('form') ?? document : null;
+  }
+
+  function hasControl(scope, selector) {
+    return Array.from(scope.querySelectorAll(selector)).some(
+      control => visible(control) && !control.closest(SIDE_CHAT),
+    );
   }
 
   function latestAnswer() {
-    const messages = document.querySelectorAll(ASSISTANT);
-    const message = messages[messages.length - 1];
-    if (!message) return null;
-    const answer = message.querySelector(ANSWER);
-    if (!answer?.hasChildNodes() || !visible(answer)) return null;
-    return message.getAttribute('data-message-id') || message;
+    const answers = document.querySelectorAll(ANSWER);
+    for (let index = answers.length - 1; index >= 0; index--) {
+      const answer = answers[index];
+      if (!answer.hasChildNodes() || !visible(answer) || answer.closest(SIDE_CHAT)) continue;
+      const turn = answer.closest('[data-message-author-role="assistant"], [data-turn-key]');
+      return turn?.getAttribute('data-message-id') || turn?.getAttribute('data-turn-key') || turn || answer;
+    }
+    return null;
   }
 
   function observe(conversationId, observationId) {
@@ -66,15 +88,17 @@
         return;
       }
 
+      const form = composer();
       const answer = latestAnswer();
       let next;
-      if (hasControl(STOP)) {
+      if (form && hasControl(form, STOP)) {
         responding ||= answer !== null && answer !== baseline;
         next = responding ? 'RESPONDING' : 'THINKING';
       } else {
         baseline = answer;
         responding = false;
-        next = hasControl(COMPOSER) && hasControl(READY) ? 'WAITING_USER' : 'UNKNOWN';
+        next = form && hasControl(form, form === document ? READY : COMPOSER_READY)
+          ? 'WAITING_USER' : 'UNKNOWN';
       }
 
       if (heartbeat || next !== state) {
@@ -107,7 +131,10 @@
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['data-testid', 'data-message-author-role', 'aria-label', 'aria-hidden', 'hidden', 'class'],
+      attributeFilter: [
+        'data-testid', 'data-message-author-role', 'data-markdown-text-style', 'data-composer-voice-start',
+        'data-chatgpt-composer', 'type', 'd', 'aria-label', 'aria-hidden', 'hidden', 'inert', 'class',
+      ],
     });
     const heartbeat = setInterval(() => inspect(true), HEARTBEAT_MS);
     window.addEventListener('pagehide', detach);

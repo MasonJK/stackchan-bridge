@@ -82,9 +82,13 @@ class Bridge:
         return data
 
     def select(self, selection: Selection | None) -> dict:
-        self.target = Target(
+        target = Target(
             provider=selection.provider, conversation_id=selection.conversation_id
         ) if selection else None
+        if (target == self.target and self.observation_id is not None
+                and selection is not None and selection.observation_id is None):
+            return self.snapshot()
+        self.target = target
         self.observation_id = selection.observation_id if selection else None
         self.deadline = None
         return self.publish("UNKNOWN" if self.target else "IDLE")

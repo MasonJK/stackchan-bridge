@@ -83,6 +83,8 @@ def test_observation_is_required_and_reselection_invalidates_previous_events():
         missing = client.post("/api/events", json=event).json()
         assert missing["reason"] == "wrong_observation"
         assert client.post("/api/events", json={**event, "observation_id": first}).json()["accepted"]
+        assert client.post("/api/target", json=target).json()["state"] == "THINKING"
+        assert client.post("/api/events", json={**event, "observation_id": first}).json()["accepted"]
         client.post("/api/target", json={**target, "observation_id": second})
         stale = client.post("/api/events", json={**event, "observation_id": first}).json()
         assert stale["reason"] == "wrong_observation"

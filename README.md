@@ -22,7 +22,9 @@ Open [the simulator](http://127.0.0.1:8765). Use the manual state controls to pr
 4. Send a benign test message. With recognized UI markers, the simulator shows `THINKING` during processing, `RESPONDING` when new answer markup appears, and `WAITING_USER` when the composer is ready.
 5. Send a message in a second conversation without connecting it. The simulator should keep showing activity for the first conversation. Switch the target by connecting from the second tab, or use **연결 해제** to return to `IDLE`.
 
-Pasting a URL into the simulator selects the identifier. The simulator shows `UNKNOWN` until an event source sends an update. To start the Chrome detector, use the extension popup in that conversation's tab.
+Pasting a URL into the simulator selects the identifier. The simulator shows `UNKNOWN` until an event source sends an update. To start the Chrome detector, use the extension popup in that conversation's tab. Pasting the same URL again preserves an active observation.
+
+After updating the project, restart the bridge, reload the extension on `chrome://extensions`, and connect the conversation again. The server terminal shows `POST /api/events` when the extension is sending activity updates.
 
 ### Current limitations
 
