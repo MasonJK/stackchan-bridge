@@ -46,18 +46,22 @@ globalThis.createStackchanDiagnosis = function createDiagnosis() {
 
   function recordChanges(records) {
     if (!active()) return;
+    const ms = Math.round(performance.now() - startedAt);
     for (const record of records.slice(0, 80)) {
       if (!Object.hasOwn(changes, record.type)) continue;
       const added = record.type === 'childList' &&
         Array.from(record.addedNodes).find(node => node.nodeType === Node.ELEMENT_NODE && node.isConnected);
-      const element = added ||
-        (record.target.nodeType === Node.TEXT_NODE ? record.target.parentElement : record.target);
+      const element = added || (record.type === 'characterData' ? record.target.parentElement : record.target);
       const main = element?.closest(transcript);
       if (!main || element.closest(excluded)) continue;
       const counts = changes[record.type];
       const shape = path(element, main);
-      if (counts.has(shape) || counts.size < 40) {
-        counts.set(shape, (counts.get(shape) ?? 0) + 1);
+      const timing = counts.get(shape);
+      if (timing) {
+        timing.count += 1;
+        timing.last_ms = ms;
+      } else if (counts.size < 40) {
+        counts.set(shape, {count: 1, first_ms: ms, last_ms: ms});
       }
     }
   }
@@ -75,7 +79,7 @@ globalThis.createStackchanDiagnosis = function createDiagnosis() {
       deliveries,
       mutations: Object.fromEntries(Object.entries(changes).map(([type, counts]) => [
         type,
-        [...counts].sort((first, second) => second[1] - first[1]).slice(0, 10),
+        [...counts].sort((first, second) => second[1].count - first[1].count).slice(0, 10),
       ])),
     };
   }
