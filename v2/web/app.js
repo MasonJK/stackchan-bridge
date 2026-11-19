@@ -1,0 +1,253 @@
+import {BehaviorRenderer} from './behavior.js';
+import {Conversation} from './conversation.js';
+import {Interaction} from './interaction.js';
+import {BrowserSpeech} from './speech.js';
+
+const byId = id => document.getElementById(id);
+const input = byId('input');
+const mic = byId('mic');
+const tts = byId('tts');
+const autoSend = byId('auto-send');
+const language = byId('language');
+const messages = byId('messages');
+const welcome = byId('welcome');
+const announcer = byId('announcer');
+const errorBox = byId('error');
+const activity = byId('activity');
+const renderer = new BehaviorRenderer(byId('robot'));
+const speech = new BrowserSpeech();
+const activities = {
+  IDLE: '대화 대기 중',
+  LISTENING: '마이크 입력을 듣는 중',
+  TRANSCRIBING: '말한 내용을 글로 바꾸는 중',
+  GENERATING: '답변을 만드는 중',
+  SPEAKING: '답변을 읽어주는 중',
+  ERROR: '다시 시도할 수 있어요',
+};
+
+let microphone = null;
+let playback = null;
+let pendingDraft = null;
+let hasHistory = false;
+
+const interaction = new Interaction((state, error) => {
+  byId('state').textContent = state;
+  activity.textContent = activities[state];
+  renderer.show(state);
+  errorBox.textContent = error;
+  errorBox.hidden = !error;
+  updateControls();
+});
+
+const conversation = new Conversation((entries, change) => {
+  hasHistory = entries.length > 0;
+  if (!hasHistory) {
+    messages.replaceChildren(welcome);
+    announcer.textContent = '';
+  } else {
+    messages.replaceChildren(...entries.map(entry => {
+      const item = document.createElement('article');
+      item.className = `message ${entry.role}`;
+      const label = document.createElement('p');
+      label.className = 'message-label';
+      label.textContent = entry.role === 'assistant' ? '스택찬' : '나';
+      const bubble = document.createElement('p');
+      bubble.className = 'bubble';
+      bubble.textContent = entry.content;
+      item.append(label, bubble);
+      return item;
+    }));
+  }
+  if (change === 'reply') announcer.textContent = entries.at(-1).content;
+  messages.scrollTop = messages.scrollHeight;
+  updateControls();
+});
+
+function updateControls() {
+  mic.disabled = !speech.canListen || (interaction.busy && !microphone);
+  mic.setAttribute('aria-pressed', String(interaction.state === 'LISTENING'));
+  input.readOnly = Boolean(microphone);
+  byId('send').disabled = interaction.busy || !input.value.trim();
+  byId('stop').disabled = !interaction.busy;
+  byId('clear').disabled = !hasHistory && !interaction.busy && !input.value;
+}
+
+function restoreDraft(draft) {
+  if (!input.value.trim()) input.value = draft.text;
+}
+
+function interrupt(keepDraft = true) {
+  const capture = microphone;
+  const draft = pendingDraft;
+  microphone = null;
+  playback = null;
+  pendingDraft = null;
+  interaction.interrupt();
+  if (keepDraft && capture) input.value = capture.draft;
+  if (keepDraft && draft) restoreDraft(draft);
+  updateControls();
+}
+
+async function submit(text, voiceOperation = null) {
+  const content = text.trim();
+  if (!content || (voiceOperation && !interaction.isCurrent(voiceOperation))) return;
+  const operation = voiceOperation ?? interaction.begin('GENERATING');
+  if (!operation) return;
+  if (voiceOperation) interaction.move(operation, 'GENERATING');
+
+  const draft = {text: content};
+  pendingDraft = draft;
+  input.value = '';
+  updateControls();
+  try {
+    const reply = await conversation.send(content, operation.signal);
+    if (!interaction.isCurrent(operation)) return;
+    pendingDraft = null;
+    if (tts.checked && speech.canSpeak) {
+      playback = operation;
+      activity.textContent = '음성 재생 준비 중';
+      await speech.speak(reply, {
+        language: language.value,
+        signal: operation.signal,
+        onStart: () => interaction.move(operation, 'SPEAKING'),
+      });
+    }
+    interaction.finish(operation);
+  } catch (error) {
+    if (!interaction.isCurrent(operation)) return;
+    if (pendingDraft === draft) restoreDraft(draft);
+    interaction.fail(operation, error.message || '대화를 계속할 수 없어요. 다시 시도해 주세요.');
+  } finally {
+    if (playback === operation) playback = null;
+    if (pendingDraft === draft) pendingDraft = null;
+  }
+}
+
+function mergeDraft(draft, transcript) {
+  return [draft.trimEnd(), transcript].filter(Boolean).join(' ').slice(0, input.maxLength);
+}
+
+async function startMicrophone() {
+  if (!speech.canListen || interaction.busy) return;
+  const capture = {draft: input.value};
+  microphone = capture;
+  const operation = interaction.begin('LISTENING');
+  updateControls();
+  try {
+    const transcribing = () => interaction.move(operation, 'TRANSCRIBING');
+    const {finish, result} = speech.listen({
+      language: language.value,
+      signal: operation.signal,
+      onTranscribing: transcribing,
+      onTranscript: text => {
+        if (interaction.isCurrent(operation)) input.value = mergeDraft(capture.draft, text);
+      },
+    });
+    capture.finish = finish;
+    const transcript = await result;
+    if (!interaction.isCurrent(operation)) return;
+    transcribing();
+    microphone = null;
+    if (!transcript) throw new Error('인식된 문장이 없어요. 버튼을 누른 채 다시 말해 주세요.');
+
+    input.value = mergeDraft(capture.draft, transcript);
+    if (autoSend.checked && !capture.draft.trim()) {
+      await submit(input.value, operation);
+    } else {
+      interaction.finish(operation);
+      input.focus();
+    }
+  } catch (error) {
+    if (!interaction.isCurrent(operation)) return;
+    microphone = null;
+    input.value = capture.draft;
+    interaction.fail(operation, error.message || '마이크를 시작하지 못했어요.');
+  }
+}
+
+byId('composer').addEventListener('submit', event => {
+  event.preventDefault();
+  void submit(input.value);
+});
+input.addEventListener('input', updateControls);
+input.addEventListener('keydown', event => {
+  // IME confirmation also uses Enter while composing Korean and other languages.
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  void submit(input.value);
+});
+
+let pushPointer = null;
+mic.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || microphone || mic.disabled) return;
+  pushPointer = event.pointerId;
+  mic.setPointerCapture(pushPointer);
+  void startMicrophone();
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  mic.addEventListener(type, event => {
+    if (event.pointerId !== pushPointer) return;
+    pushPointer = null;
+    microphone?.finish?.();
+  });
+}
+mic.addEventListener('keydown', event => {
+  if (event.key !== ' ' && event.key !== 'Enter') return;
+  event.preventDefault();
+  if (!event.repeat) void startMicrophone();
+});
+mic.addEventListener('keyup', event => {
+  if (event.key !== ' ' && event.key !== 'Enter') return;
+  event.preventDefault();
+  microphone?.finish?.();
+});
+mic.addEventListener('blur', () => {
+  if (pushPointer === null) microphone?.finish?.();
+});
+mic.addEventListener('click', event => {
+  if (event.detail !== 0) return;
+  if (microphone) microphone.finish?.();
+  else void startMicrophone();
+});
+
+byId('stop').addEventListener('click', () => interrupt());
+byId('clear').addEventListener('click', () => {
+  interrupt(false);
+  input.value = '';
+  conversation.clear();
+  input.focus();
+});
+tts.addEventListener('change', () => {
+  if (!tts.checked && playback) interrupt();
+});
+window.addEventListener('pagehide', () => interrupt(false));
+
+const voiceNotice = byId('voice-notice');
+const unavailable = [];
+if (!speech.canListen) {
+  unavailable.push('이 브라우저에서는 마이크 입력을 사용할 수 없어요. 메시지를 입력해 주세요.');
+  autoSend.disabled = true;
+}
+if (!speech.canSpeak) {
+  unavailable.push('이 브라우저에서는 음성 재생을 사용할 수 없어요.');
+  tts.checked = false;
+  tts.disabled = true;
+}
+voiceNotice.textContent = unavailable.join(' ');
+voiceNotice.hidden = unavailable.length === 0;
+updateControls();
+
+async function showModel() {
+  const indicator = byId('model');
+  try {
+    const response = await fetch('/api/config');
+    if (!response.ok) throw new Error('Config unavailable');
+    const {mode, model} = await response.json();
+    if (mode === 'mock') indicator.textContent = '모의 모델';
+    else if (mode === 'missing_key') indicator.textContent = `${model} · API 키 필요`;
+    else indicator.textContent = model;
+  } catch {
+    indicator.textContent = '서버 연결 확인 필요';
+  }
+}
+void showModel();

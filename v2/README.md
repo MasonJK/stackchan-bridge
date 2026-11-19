@@ -1,0 +1,83 @@
+# StackChan V2
+
+텍스트와 목소리로 대화하는 브라우저용 StackChan 시뮬레이터예요. V2는 로컬 주소 `127.0.0.1:8766`에서 실행되며, 응답을 생성할 때 머리를 기울이고 브라우저가 음성을 재생할 때 입을 움직여요.
+
+## Windows 11에서 실행
+
+저장소 루트에서 PowerShell을 열어요. Python 3.10 이상과 최신 Chrome을 사용하세요.
+
+```powershell
+python -m venv .\v2\.venv
+.\v2\.venv\Scripts\python.exe -m pip install -r .\v2\requirements.txt
+```
+
+API 키 없이 먼저 실행하려면 모의 모드를 켜고 서버를 시작하세요. 모의 응답은 대화를 확인할 수 있도록 직전 메시지를 인용해요.
+
+```powershell
+$env:STACKCHAN_MOCK = "1"
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+[StackChan V2 열기](http://127.0.0.1:8766). OpenAI로 전환하려면 서버 창에서 `Ctrl+C`를 누르고 아래를 실행하세요.
+
+```powershell
+if (!(Test-Path .\v2\.env)) { Copy-Item .\v2\.env.example .\v2\.env }
+notepad .\v2\.env
+```
+
+`OPENAI_API_KEY=` 뒤에 프로젝트의 API 키를 입력해 저장하세요. 기본 모델은 `gpt-6-luna`이며, 다른 Responses API 호환 모델을 쓸 때는 `OPENAI_MODEL`을 바꾸세요. 키와 모델은 PowerShell 환경 변수로도 설정할 수 있어요. 환경 변수가 `v2/.env`보다 우선해요.
+
+```powershell
+$env:STACKCHAN_MOCK = "0"
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+V1도 쓰려면 별도의 PowerShell 창에서 기존 명령을 실행하세요. 기존 가상 환경이 없다면 V1 설치 문서를 참고하세요. [V1 설치와 사용법](../README.md)
+
+```powershell
+.\.venv\Scripts\python.exe -m stackchan_bridge
+```
+
+[V1 시뮬레이터 열기](http://127.0.0.1:8765)
+
+## 대화하기
+
+- 메시지를 입력하고 **보내기**를 누르거나 Enter를 눌러요. Shift+Enter는 줄바꿈이에요.
+- **눌러서 말하기**를 누른 채 이야기하고 버튼을 놓으세요. 키보드로는 버튼에 포커스한 뒤 Space 또는 Enter를 누르고 있어도 돼요. 처음에는 브라우저의 마이크 권한을 허용하세요.
+- 인식한 문장이 입력창에 들어가면 수정한 뒤 보낼 수 있어요. 빈 입력창에서 **인식 후 바로 전송**을 켜면 음성 인식이 끝났을 때 바로 보내요. 음성 언어는 한국어가 기본이며 설정에서 바꿀 수 있어요.
+- **음성 재생**을 켜면 PC 스피커로 답변을 읽어요. **중지**는 마이크 사용, 답변 생성 또는 음성 재생을 끊어요. 전송 중 중지하거나 요청이 실패하면 입력창이 비어 있을 때 해당 문장을 다시 넣어요.
+- **대화 지우기**를 누르거나 탭을 새로고침하면 새 대화가 시작돼요.
+
+## 구조와 데이터 처리
+
+| 구성 | 역할 |
+| --- | --- |
+| `app.py`, `providers.py`, `character.txt` | 로컬 API, 교체 가능한 대화 모델, 공통 캐릭터 프롬프트 |
+| `web/conversation.js` | 탭의 메시지와 모델 요청. 최근 완료된 16턴과 현재 메시지를 함께 보냄 |
+| `web/interaction.js` | 상태 전환, 작업 취소, 이전 작업 이벤트 차단 |
+| `web/speech.js` | Web Speech API 음성 인식과 SpeechSynthesis 재생 |
+| `web/behavior.js`, `web/styles.css` | 상태와 표정·고개·입 모양 연결 |
+| `web/app.js` | 사용자 입력과 위 모듈 연결 |
+
+입력과 음성은 탭의 같은 대화 기록에 합쳐져요. 기록은 탭 메모리에만 유지되고, 앱은 대화를 파일이나 브라우저 저장소에 기록하지 않아요. OpenAI 모드에서는 메시지와 최근 맥락을 OpenAI API로 보내며 Responses 요청에 `store: false`를 사용해요. 모델 키는 서버에서 읽어요. 음성 인식은 브라우저 설정에 따라 브라우저 제공사의 네트워크 서비스에서 처리될 수 있어요.
+
+타이핑 또는 바로 보내는 음성은 `GENERATING`으로 이어져요. 편집 모드의 음성은 `LISTENING → TRANSCRIBING → IDLE`에서 입력을 기다려요. 브라우저의 재생 시작 이벤트가 도착하면 `SPEAKING`으로 전환하고, 종료 또는 중지하면 `IDLE`로 돌아와요. 음성 재생을 끈 경우 답변 표시 후 바로 `IDLE`로 돌아와요. 오류 시에는 `ERROR`에서 안내를 표시하고 새 입력을 받습니다.
+
+K151 연결은 이후에 상태를 받는 렌더러를 교체하거나 추가하는 방식으로 확장할 수 있어요. 모델은 대화 텍스트를 반환하고, 현재 시뮬레이터는 상태에 맞는 동작을 직접 선택합니다.
+
+## 현재 제한
+
+- 음성 인식 지원, 권한, 사용 가능한 음성 및 언어는 Chrome 버전과 Windows 설정에 따라 달라요. 음성을 사용할 수 없어도 채팅 입력은 동작해요. Windows에 한국어 음성이 있으면 우선 선택합니다.
+- 브라우저와 운영체제가 음성 이벤트를 제공해요. 말하기 애니메이션은 실제 재생 시작부터 종료까지 표시되며 개별 발음과 입 모양은 동기화되지 않아요.
+- 요청이 중지되면 탭의 연결을 닫고 서버가 취소를 전달해요. 이미 OpenAI가 처리한 부분의 사용량이 발생할 수 있어요.
+- 실기 K151·ESP32 제어와 오디오는 후속 범위예요.
+
+## 테스트
+
+V2가 8766 포트를 사용 중이면 서버를 종료한 뒤 실행하세요. 테스트는 모의 모델, 합성 음성 이벤트, 가짜 OpenAI HTTP 응답을 사용해요.
+
+```powershell
+.\v2\.venv\Scripts\python.exe -m pip install pytest "playwright>=1.62,<2"
+.\v2\.venv\Scripts\python.exe -m playwright install --no-shell chromium
+.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/browser_character.py
+```

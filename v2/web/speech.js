@@ -1,0 +1,151 @@
+const speechErrors = {
+  'not-allowed': '브라우저에서 마이크 권한을 허용해 주세요.',
+  'service-not-allowed': '브라우저 음성 인식 서비스를 사용할 수 없어요.',
+  'audio-capture': '마이크를 찾을 수 없어요. Windows 입력 장치를 확인해 주세요.',
+  'no-speech': '음성이 감지되지 않았어요. 버튼을 누른 채 다시 말해 주세요.',
+  network: '음성 인식에 연결하지 못했어요. 네트워크를 확인해 주세요.',
+  'language-not-supported': '이 음성 언어를 브라우저에서 사용할 수 없어요.',
+};
+
+export class BrowserSpeech {
+  get canListen() {
+    return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+
+  get canSpeak() {
+    return Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+  }
+
+  listen({language, signal, onTranscript, onTranscribing}) {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = new Recognition();
+    recognition.lang = language;
+    recognition.continuous = false;
+    recognition.interimResults = true;
+
+    let started = false;
+    let stopping = false;
+    let settled = false;
+    let timer;
+    let finalText = '';
+
+    function stopRecognition(method) {
+      try {
+        recognition[method]();
+      } catch {
+        // The browser may already have stopped the microphone.
+      }
+    }
+
+    function finish() {
+      if (settled || stopping) return;
+      stopping = true;
+      onTranscribing();
+      if (started) stopRecognition('stop');
+    }
+
+    const result = new Promise((resolve, reject) => {
+      function settle(error) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+        recognition.onstart = recognition.onresult = recognition.onspeechend =
+          recognition.onaudioend = recognition.onerror = recognition.onend = null;
+        if (error) reject(error);
+        else resolve(finalText);
+      }
+
+      function abort() {
+        settle(signal.reason);
+        stopRecognition('abort');
+      }
+
+      signal.addEventListener('abort', abort, {once: true});
+      recognition.onstart = () => {
+        started = true;
+        if (stopping) stopRecognition('stop');
+      };
+      recognition.onspeechend = onTranscribing;
+      recognition.onaudioend = onTranscribing;
+      recognition.onresult = event => {
+        const segments = Array.from(event.results);
+        finalText = segments.filter(segment => segment.isFinal)
+          .map(segment => segment[0].transcript).join(' ').trim();
+        onTranscript(segments.map(segment => segment[0].transcript).join(' ').trim());
+      };
+      recognition.onerror = event => settle(new Error(
+        speechErrors[event.error] ?? '음성을 인식하지 못했어요. 다시 시도해 주세요.',
+      ));
+      recognition.onend = () => settle();
+      timer = setTimeout(() => {
+        settle(new Error('음성 인식 시간이 초과됐어요. 다시 시도해 주세요.'));
+        stopRecognition('abort');
+      }, 45_000);
+      try {
+        signal.throwIfAborted();
+        recognition.start();
+      } catch (error) {
+        settle(error);
+      }
+    });
+
+    return {finish, result};
+  }
+
+  speak(text, {language, signal, onStart}) {
+    const synthesis = window.speechSynthesis;
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = /[가-힣]/.test(text) ? 'ko-KR' : language;
+    const voices = synthesis.getVoices();
+    const prefix = utterance.lang.split('-')[0].toLowerCase();
+    const voice = voices.find(candidate => candidate.lang.toLowerCase() === utterance.lang.toLowerCase()) ??
+      voices.find(candidate => candidate.lang.toLowerCase().split('-')[0] === prefix);
+    if (voice) utterance.voice = voice;
+    utterance.rate = 1;
+
+    return new Promise((resolve, reject) => {
+      let timer;
+      let settled = false;
+
+      function settle(error) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+        utterance.onstart = utterance.onend = utterance.onerror = null;
+        if (error) reject(error);
+        else resolve();
+      }
+
+      function abort() {
+        settle(signal.reason);
+        synthesis.cancel();
+      }
+
+      function timeout(message, ms) {
+        return setTimeout(() => {
+          settle(new Error(message));
+          synthesis.cancel();
+        }, ms);
+      }
+
+      signal.addEventListener('abort', abort, {once: true});
+      utterance.onstart = () => {
+        if (settled) return;
+        clearTimeout(timer);
+        timer = timeout('음성 재생 시간이 초과됐어요.', Math.max(45_000, Math.min(240_000, text.length * 250)));
+        onStart();
+      };
+      utterance.onend = () => settle();
+      utterance.onerror = () => settle(new Error('음성 재생에 실패했어요. Windows의 음성 설정을 확인해 주세요.'));
+      timer = timeout('음성 재생이 시작되지 않았어요. 브라우저의 음성 설정을 확인해 주세요.', 7000);
+      try {
+        signal.throwIfAborted();
+        synthesis.speak(utterance);
+      } catch (error) {
+        settle(error);
+      }
+    });
+  }
+}

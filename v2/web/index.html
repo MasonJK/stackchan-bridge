@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StackChan V2</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2</span></h1>
+    <div id="model" class="model" aria-live="polite">모델 연결 확인 중</div>
+  </header>
+  <main class="layout">
+    <section class="stage" id="robot" data-behavior="idle" aria-label="StackChan 시뮬레이터">
+      <div class="stage-grid">
+        <svg class="bot" viewBox="0 0 320 294" role="img" aria-label="상태에 따라 표정이 바뀌는 스택찬">
+          <defs>
+            <linearGradient id="shell" x2="1" y2="1" gradientUnits="objectBoundingBox">
+              <stop stop-color="#fcfeff"/><stop offset="1" stop-color="#a4b6c7"/>
+            </linearGradient>
+            <linearGradient id="face" x2="1" y2="1" gradientUnits="objectBoundingBox">
+              <stop stop-color="#bdeee9"/><stop offset="1" stop-color="#7bd3d3"/>
+            </linearGradient>
+          </defs>
+          <ellipse cx="160" cy="269" rx="125" ry="14" fill="#08182a" opacity=".68"/>
+          <path d="M91 246c0-22 15-39 36-39h66c21 0 36 17 36 39v8c0 8-6 13-13 13H104c-7 0-13-5-13-13z" fill="url(#shell)" stroke="#738ba1" stroke-width="4"/>
+          <rect x="142" y="198" width="36" height="43" rx="13" fill="#8096aa"/>
+          <rect x="142" y="249" width="36" height="4" rx="2" fill="#7795a6"/>
+          <circle cx="160" cy="251" r="3" fill="#72efe2"/>
+          <g class="head">
+            <path d="M43 110h-8c-8 0-13 6-13 14v32c0 8 5 13 13 13h8m234-59h8c8 0 13 6 13 14v32c0 8-5 13-13 13h-8" fill="#87a4b8" stroke="#b5c7d6" stroke-width="3"/>
+            <rect x="39" y="43" width="242" height="178" rx="49" fill="url(#shell)" stroke="#d4e1eb" stroke-width="4"/>
+            <rect x="53" y="56" width="214" height="151" rx="37" fill="#243d51"/>
+            <rect x="61" y="64" width="198" height="135" rx="31" fill="url(#face)"/>
+            <path d="M79 99q0-17 20-20h124" fill="none" stroke="#e1fffb" stroke-linecap="round" stroke-width="3" opacity=".55"/>
+            <g class="features">
+              <ellipse class="eye" cx="117" cy="123" rx="13" ry="20"/>
+              <ellipse class="eye" cx="203" cy="123" rx="13" ry="20"/>
+              <path class="closed-eyes" d="M103 126q14 11 28 0m58 0q14 11 28 0"/>
+              <ellipse class="cheek" cx="94" cy="151" rx="11" ry="5"/>
+              <ellipse class="cheek" cx="226" cy="151" rx="11" ry="5"/>
+              <path class="mouth smile" d="M142 155q18 16 36 0"/>
+              <path class="mouth focus" d="M151 159h18"/>
+              <path class="mouth confused" d="M147 163q9-13 16-5q4 4 10 0"/>
+              <ellipse class="talk" cx="160" cy="157" rx="13" ry="11"/>
+            </g>
+          </g>
+        </svg>
+      </div>
+      <div class="stage-status">
+        <span id="state" class="state" role="status">IDLE</span>
+        <span id="activity">대화 대기 중</span>
+      </div>
+    </section>
+
+    <section class="chat" aria-labelledby="chat-title">
+      <div class="chat-top">
+        <h2 id="chat-title">대화</h2>
+        <button id="clear" class="quiet" type="button" disabled>대화 지우기</button>
+      </div>
+      <div id="messages" class="messages" role="region" aria-label="대화 기록" tabindex="0">
+        <div class="welcome" id="welcome">
+          <strong>안녕하세요, 스택찬이에요.</strong>
+          <p>메시지를 쓰거나 마이크 버튼을 누른 채 말해 주세요.</p>
+        </div>
+      </div>
+      <div id="announcer" class="sr-only" aria-live="polite"></div>
+      <div id="error" class="error" role="alert" hidden></div>
+      <form id="composer">
+        <label class="sr-only" for="input">메시지</label>
+        <textarea id="input" rows="2" maxlength="4000" placeholder="스택찬에게 메시지 보내기" autocomplete="off"></textarea>
+        <div class="actions">
+          <button id="mic" class="quiet mic" type="button" aria-pressed="false"
+            aria-label="눌러서 말하기" title="누른 채 말하고, 끝나면 놓으세요">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/>
+            </svg>
+            눌러서 말하기
+          </button>
+          <button id="stop" class="quiet stop" type="button" disabled>중지</button>
+          <button id="send" class="send" type="submit" disabled>보내기</button>
+        </div>
+      </form>
+      <div class="settings" aria-label="음성 설정">
+        <label><input id="tts" type="checkbox" checked> 음성 재생</label>
+        <label for="language" class="sr-only">음성 언어</label>
+        <select id="language" aria-label="음성 언어">
+          <option value="ko-KR">한국어</option>
+          <option value="en-US">English</option>
+          <option value="ja-JP">日本語</option>
+          <option value="zh-CN">简体中文</option>
+        </select>
+        <label><input id="auto-send" type="checkbox"> 인식 후 바로 전송</label>
+      </div>
+      <p class="voice-notice" id="voice-notice" hidden></p>
+    </section>
+  </main>
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>

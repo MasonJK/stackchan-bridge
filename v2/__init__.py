@@ -1,0 +1,1 @@
+"""Standalone StackChan character simulator."""
