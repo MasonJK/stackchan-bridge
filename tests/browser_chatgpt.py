@@ -279,36 +279,40 @@ def test_selected_chat_drives_the_simulator(bridge_server, tmp_path, chat_page):
             expect(state).to_have_text("WAITING_USER")
             expect(robot).to_have_attribute("data-expression", "attentive")
 
-            # ChatGPT can remove Stop and render the answer in the same update,
-            # or show the answer after the composer has already returned to ready.
-            for delay in (0, 200):
-                selected.locator("#fixture-action").click()
-                expect(state).to_have_text("THINKING")
-                selected.evaluate("""delay => {
-                  document.querySelector('#finish').click();
-                  const showAnswer = () => document.querySelector('#show-answer').click();
-                  if (delay) setTimeout(showAnswer, delay);
-                  else showAnswer();
-                }""", delay)
-                expect(state).to_have_text("RESPONDING")
-                expect(robot).to_have_attribute("data-expression", "speaking")
-                expect(state).to_have_text("WAITING_USER")
-
             if chat_page == CURRENT_FIXTURE:
-                # A modern answer can begin rendering in a mounted turn.
+                # The live ChatGPT renderer mounts its answer root before it has text.
+                selected.locator("#messages").evaluate("""messages => {
+                  messages.insertAdjacentHTML('beforeend',
+                    '<div data-assistant-markdown-root><p id="streaming-fixture"> </p></div>');
+                }""")
                 selected.locator("#fixture-action").click()
                 expect(state).to_have_text("THINKING")
-                answer = selected.locator('main [data-markdown-text-style="assistant-message"]').last
-                answer.evaluate("node => node.setAttribute('data-markdown-animated', '')")
-                expect(state).to_have_text("RESPONDING")
-                answer.evaluate("node => node.removeAttribute('data-markdown-animated')")
+                selected.locator("#streaming-fixture").evaluate(
+                    "node => node.firstChild.appendData('Synthetic streamed text')"
+                )
+                expect(state).to_have_text("RESPONDING", timeout=2000)
+                expect(robot).to_have_attribute("data-expression", "speaking")
                 selected.locator("#finish").click()
                 expect(state).to_have_text("WAITING_USER")
 
-            # A cancelled generation produces no response animation.
+            # A reply first observed after Stop is gone provides no live output signal.
             selected.locator("#fixture-action").click()
             expect(state).to_have_text("THINKING")
             start = len(requests)
+            selected.evaluate("""() => {
+              document.querySelector('#finish').click();
+              document.querySelector('#show-answer').click();
+            }""")
+            expect(state).to_have_text("WAITING_USER")
+            assert "RESPONDING" not in [event["state"] for event in requests[start:]]
+
+            # A rendering attribute on existing history is insufficient to start a reply.
+            selected.locator("#fixture-action").click()
+            expect(state).to_have_text("THINKING")
+            start = len(requests)
+            selected.locator("#messages > div").last.locator(".markdown, [data-markdown-text-style]").evaluate(
+                "node => node.setAttribute('data-markdown-animated', '')"
+            )
             selected.locator("#finish").click()
             expect(state).to_have_text("WAITING_USER")
             assert "RESPONDING" not in [event["state"] for event in requests[start:]]

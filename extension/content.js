@@ -24,12 +24,11 @@
   const COMPOSER_READY = `${READY}, button[type="submit"], button[data-composer-voice-start]`;
   const SIDE_CHAT = '[data-app-shell-focus-area="right-panel"], [data-rail-chat-transcript]';
   const ANSWER = [
+    '[data-assistant-markdown-root]',
     '[data-markdown-text-style="assistant-message"]',
     '[data-message-author-role="assistant"] :is(.markdown, .standard-markdown, [data-testid="assistant-message-content"])',
   ].join(',');
   const HEARTBEAT_MS = 5000;
-  const ANSWER_SETTLE_MS = 500;
-  const RESPONSE_DISPLAY_MS = 750;
   let observation;
 
   function visible(element) {
@@ -52,16 +51,29 @@
     );
   }
 
+  function hasRenderedText(answer) {
+    const textNodes = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (textNodes.nextNode()) {
+      const text = textNodes.currentNode;
+      const parent = text.parentElement;
+      if (parent.closest('[aria-hidden="true"], [inert], script, style') ||
+          getComputedStyle(parent).visibility !== 'visible') continue;
+      // Measure the rendered range without reading the text.
+      range.selectNodeContents(text);
+      const bounds = range.getBoundingClientRect();
+      if (bounds.width > 0 && bounds.height > 0) return true;
+    }
+    return false;
+  }
+
   function latestAnswer() {
     const answers = document.querySelectorAll(ANSWER);
     for (let index = answers.length - 1; index >= 0; index--) {
       const answer = answers[index];
-      if (!answer.hasChildNodes() || !visible(answer) || answer.closest(SIDE_CHAT)) continue;
+      if (!visible(answer) || answer.closest(SIDE_CHAT) || !hasRenderedText(answer)) continue;
       const turn = answer.closest('[data-message-author-role="assistant"], [data-turn-key]');
-      return {
-        key: turn?.getAttribute('data-message-id') || turn?.getAttribute('data-turn-key') || turn || answer,
-        animating: answer.hasAttribute('data-markdown-animated'),
-      };
+      return turn?.getAttribute('data-message-id') || turn?.getAttribute('data-turn-key') || turn || answer;
     }
     return null;
   }
@@ -75,10 +87,7 @@
     let baseline = latestAnswer();
     let state;
     let queued;
-    let transition;
-    let wasBusy = false;
-    let awaitAnswerUntil = 0;
-    let showResponseUntil = 0;
+    let responding = false;
 
     function send(next, detached = false) {
       chrome.runtime.sendMessage({type: 'activity', observationId, state: next, detached})
@@ -96,44 +105,17 @@
         return;
       }
 
-      clearTimeout(transition);
       const form = composer();
-      const busy = Boolean(form && hasControl(form, STOP));
       const answer = latestAnswer();
-      const now = performance.now();
-
-      if (busy && !wasBusy) {
-        showResponseUntil = 0;
-        awaitAnswerUntil = 0;
-      } else if (!busy && wasBusy && !showResponseUntil) {
-        // The composer can become ready before the reply is mounted.
-        awaitAnswerUntil = now + ANSWER_SETTLE_MS;
-      }
-      wasBusy = busy;
-
-      const awaitingAnswer = busy || now < awaitAnswerUntil;
-      if (!showResponseUntil && awaitingAnswer && answer &&
-          (answer.key !== baseline?.key || (answer.animating && !baseline?.animating))) {
-        baseline = answer;
-        showResponseUntil = now + RESPONSE_DISPLAY_MS;
-      }
-
       let next;
-      let recheckAt = 0;
-      if (showResponseUntil && (busy || now < showResponseUntil)) {
-        next = 'RESPONDING';
-        recheckAt = showResponseUntil;
-      } else if (awaitingAnswer && !showResponseUntil) {
-        next = 'THINKING';
-        recheckAt = awaitAnswerUntil;
+      if (form && hasControl(form, STOP)) {
+        responding ||= answer !== null && answer !== baseline;
+        next = responding ? 'RESPONDING' : 'THINKING';
       } else {
         baseline = answer;
+        responding = false;
         next = form && hasControl(form, form === document ? READY : COMPOSER_READY)
           ? 'WAITING_USER' : 'UNKNOWN';
-      }
-
-      if (!busy && recheckAt > now) {
-        transition = setTimeout(inspect, Math.ceil(recheckAt - now));
       }
 
       if (heartbeat || next !== state) {
@@ -145,7 +127,6 @@
     function stop() {
       observer.disconnect();
       clearTimeout(queued);
-      clearTimeout(transition);
       clearInterval(heartbeat);
       window.removeEventListener('pagehide', detach);
       observation = undefined;
@@ -156,8 +137,9 @@
       send('UNKNOWN', true);
     }
 
-    const observer = new MutationObserver(() => {
-      if (queued !== undefined) return;
+    const observer = new MutationObserver(records => {
+      if (queued !== undefined || !records.some(record => record.type !== 'characterData' ||
+          record.target.parentElement?.closest(ANSWER))) return;
       queued = setTimeout(() => {
         queued = undefined;
         inspect();
@@ -167,8 +149,9 @@
       subtree: true,
       childList: true,
       attributes: true,
+      characterData: true,
       attributeFilter: [
-        'data-testid', 'data-message-author-role', 'data-markdown-text-style', 'data-markdown-animated',
+        'data-testid', 'data-message-author-role', 'data-markdown-text-style', 'data-assistant-markdown-root',
         'data-composer-voice-start', 'data-chatgpt-composer', 'type', 'd', 'aria-label', 'aria-hidden',
         'hidden', 'inert', 'class',
       ],

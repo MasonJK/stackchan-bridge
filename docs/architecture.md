@@ -16,7 +16,7 @@ flowchart LR
 
 A conversation key is a provider and a conversation ID. The Chrome popup gets explicit access to one tab through Chrome's `activeTab` permission. The adapter binds the selection to the main document of that tab and creates a UUID for that observation. Reloading or navigating away ends the observation. Another tab, including a duplicate of the selected conversation, needs its own explicit selection.
 
-The ChatGPT adapter watches the main composer's submit, voice-start, and Stop controls, and recognizes current and legacy assistant markup. It uses element presence, layout visibility, and local assistant element identity to distinguish new answer markup from history. It reads no message strings and sends no page URLs, titles, cookies, or tokens. A copied ID selects a target but does not start an observation.
+The ChatGPT adapter watches the main composer's submit, voice-start, and Stop controls. It uses known assistant markup, rendered text bounds, and local element identity to distinguish newly visible output from history. It reacts to text-node changes without reading their contents. It sends no page URLs, titles, cookies, or tokens. A copied ID selects a target but does not start an observation.
 
 ## Agent Bridge Server
 
@@ -26,12 +26,12 @@ The bridge checks both parts of the conversation key. When a source selects a ta
 | --- | --- |
 | `IDLE` | Selection cleared or source explicitly reports idle |
 | `THINKING` | A recognized busy control is visible and new answer markup has not been observed |
-| `RESPONDING` | New answer markup appeared or an existing answer started animating during or shortly after a recognized busy interval |
+| `RESPONDING` | A new assistant reply has rendered visible text while the Stop control is present |
 | `WAITING_USER` | A recognized ready control and composer are visible after the busy control disappears, or on initial observation |
 | `UNKNOWN` | Awaiting observations, unsupported UI, selected document left, or stale activity |
 | `ERROR` | An adapter explicitly reports an error |
 
-Events are normalized by the connector. State labels do not describe internal reasoning. When the Stop control disappears before an answer is detected, the extension gives the page up to 500 ms to render the reply. A detected reply holds `RESPONDING` for at least 750 ms so the motion is visible. The extension sends changes and a heartbeat every five seconds. When an observation is silent for 25 seconds, the server moves it to `UNKNOWN` on the next watchdog check. A fresh event from the same observation can recover after temporary throttling. WebSockets deliver a snapshot on connect and updated snapshots as state changes. Slow clients receive the latest snapshot.
+Events are normalized by the connector. State labels do not describe internal reasoning. The extension ends `RESPONDING` when the Stop control disappears. It sends changes and a heartbeat every five seconds. When an observation is silent for 25 seconds, the server moves it to `UNKNOWN` on the next watchdog check. A fresh event from the same observation can recover after temporary throttling. WebSockets deliver a snapshot on connect and updated snapshots as state changes. Slow clients receive the latest snapshot.
 
 ## Robot controller
 

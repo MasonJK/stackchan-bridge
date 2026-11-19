@@ -19,7 +19,7 @@ Open [the simulator](http://127.0.0.1:8765). Use the manual state controls to pr
 1. With the server running, open `chrome://extensions`, enable **Developer mode**, and use **Load unpacked** to load this project's `extension/` directory.
 2. Open or create a regular ChatGPT Web conversation at `https://chatgpt.com/c/...`. The conversation must already have this URL when you connect it.
 3. In that tab, open the **Stack-chan Bridge** extension and click **이 채팅 연결**. Keep the conversation tab open and the simulator visible in another window.
-4. Send a benign test message. With recognized UI markers, the simulator shows `THINKING` during processing, `RESPONDING` when new answer markup appears, and `WAITING_USER` when the composer is ready.
+4. Send a benign test message. With recognized UI markers, the simulator shows `THINKING` during processing, `RESPONDING` when a new reply renders visible text while the Stop button is present, and `WAITING_USER` when the composer is ready.
 5. Send a message in a second conversation without connecting it. The simulator should keep showing activity for the first conversation. Switch the target by connecting from the second tab, or use **연결 해제** to return to `IDLE`.
 
 Pasting a URL into the simulator selects the identifier. The simulator shows `UNKNOWN` until an event source sends an update. To start the Chrome detector, use the extension popup in that conversation's tab. Pasting the same URL again preserves an active observation.
@@ -28,7 +28,7 @@ After updating the project, restart the bridge, reload the extension on `chrome:
 
 ### Current limitations
 
-- Activity is inferred from browser UI structure. A detected reply displays `RESPONDING` for at least 750 ms, including replies mounted shortly after the composer becomes ready. Fast turns, in-place regenerations, or new layouts can lack recognizable signals. The simulator shows `UNKNOWN` when the relevant controls are unavailable. The adapter supports regular `/c/...` text chats.
+- Activity is inferred from browser UI structure. Fast turns, in-place regenerations, or new layouts can lack recognizable signals. The simulator shows `UNKNOWN` when the relevant controls are unavailable. The adapter supports regular `/c/...` text chats.
 - Reloading the selected tab, leaving its conversation, or restarting the bridge requires reconnecting through the popup. Closing, suspending, or heavily throttling the tab can leave the last state visible until the heartbeat times out, normally within 26 seconds.
 - The simulator visualizes pan and tilt. Physical K151 control, Codex Desktop, Claude Desktop, and ChatGPT Desktop have no active adapters in this milestone. See [desktop integration research](docs/desktop-integrations.md).
 
