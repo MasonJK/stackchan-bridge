@@ -95,6 +95,8 @@ async function handle(message, sender) {
       return {ok: true};
     case 'status':
       return request('/api/state');
+    case 'diagnostics-capability':
+      return {ok: true};
     case 'diagnosis-start':
     case 'diagnosis-report': {
       const tab = await chrome.tabs.get(message.tabId).catch(() => null);

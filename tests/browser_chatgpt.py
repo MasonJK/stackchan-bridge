@@ -4,6 +4,7 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+from shutil import copytree
 from time import monotonic, sleep
 from urllib.request import urlopen
 
@@ -195,6 +196,61 @@ def select_from_toolbar(browser, chat, extension_id):
             },
         }),
     })
+
+
+def test_popup_recovers_from_an_older_extension_worker(bridge_server, tmp_path):
+    extension = tmp_path / "extension"
+    copytree(ROOT / "extension", extension)
+    worker_path = extension / "worker.js"
+    new_worker = worker_path.read_bytes()
+    worker_path.write_text("""
+      chrome.runtime.onMessage.addListener((message, sender, respond) => {
+        respond(message.type === 'status'
+          ? {target: null, state: 'IDLE'}
+          : {error: 'Unknown message'});
+      });
+    """, encoding="utf-8")
+
+    with sync_playwright() as playwright:
+        context = playwright.chromium.launch_persistent_context(
+            tmp_path / "chrome", channel="chromium", headless=True, args=[
+                f"--disable-extensions-except={extension}", f"--load-extension={extension}",
+            ],
+        )
+        try:
+            worker = next(iter(context.service_workers), None) or context.wait_for_event(
+                "serviceworker", timeout=10000,
+            )
+            extension_id = worker.url.split("/")[2]
+            popup_url = f"chrome-extension://{extension_id}/popup.html"
+            popup = context.new_page()
+            popup.goto(popup_url)
+            expect(popup.locator("#worker-update")).to_be_visible()
+            popup.locator("#diagnosis-start").click()
+            expect(popup.locator("#diagnosis-status")).to_contain_text("확장 새로고침 후")
+
+            worker_path.write_bytes(new_worker)
+            with context.expect_page() as opened:
+                popup.locator("#manage-extensions").click()
+            manager = opened.value
+            manager.wait_for_url("chrome://extensions/")
+            developer_mode = manager.locator("#devMode")
+            expect(developer_mode).to_be_visible()
+            if developer_mode.get_attribute("aria-pressed") != "true":
+                developer_mode.click()
+            card = manager.locator(f'extensions-item[id="{extension_id}"]')
+            with context.expect_event("serviceworker", timeout=12000):
+                card.locator("#dev-reload-button").click()
+
+            reopened = context.new_page()
+            reopened.goto(popup_url)
+            assert reopened.evaluate(
+                "() => chrome.runtime.sendMessage({type:'diagnostics-capability'})"
+            ) == {"ok": True}
+            expect(reopened.locator("#status")).to_contain_text("선택된 채팅 없음")
+            expect(reopened.locator("#worker-update")).to_be_hidden()
+        finally:
+            context.close()
 
 
 @pytest.mark.parametrize("chat_page", [
