@@ -1,3 +1,5 @@
+import {mountRobotModel} from './robot-model.js';
+
 const poses = {
   IDLE: 'idle',
   LISTENING: 'listen',
@@ -10,6 +12,7 @@ const poses = {
 export class BehaviorRenderer {
   constructor(robot) {
     this.robot = robot;
+    mountRobotModel(robot);
   }
 
   show(state) {
