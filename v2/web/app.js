@@ -45,6 +45,7 @@ const activities = {
 let microphone = null;
 let playback = null;
 let pendingDraft = null;
+let draftFromVoice = false;
 let hasHistory = false;
 
 const interaction = new Interaction((state, error) => {
@@ -108,11 +109,14 @@ function updateControls() {
   voiceSelect.disabled = interaction.busy || !speech.canSpeak;
   voiceLanguage.disabled = voiceSelect.disabled;
   voicePreview.disabled = voiceSelect.disabled;
-  vision.update(interaction.busy, input.value);
+  vision.update(interaction.busy, draftFromVoice && Boolean(input.value.trim()));
 }
 
 function restoreDraft(draft) {
-  if (!input.value.trim()) input.value = draft.text;
+  if (!input.value.trim()) {
+    input.value = draft.text;
+    draftFromVoice = draft.fromVoice;
+  }
 }
 
 function interrupt(keepDraft = true) {
@@ -122,7 +126,10 @@ function interrupt(keepDraft = true) {
   playback = null;
   pendingDraft = null;
   interaction.interrupt();
-  if (keepDraft && capture) input.value = capture.draft;
+  if (keepDraft && capture) {
+    input.value = capture.draft;
+    draftFromVoice = capture.fromVoice;
+  }
   if (keepDraft && draft) restoreDraft(draft);
   updateControls();
 }
@@ -152,13 +159,14 @@ async function submit(text, voiceOperation = null) {
   if (!operation) return;
   if (voiceOperation) interaction.move(operation, 'GENERATING');
 
-  const draft = {text: content};
+  const draft = {text: content, fromVoice: draftFromVoice};
   pendingDraft = draft;
   input.value = '';
+  draftFromVoice = false;
   updateControls();
   try {
     let image;
-    if (vision.wantsFrame(content)) {
+    if (vision.wantsFrame(draft.fromVoice)) {
       activity.textContent = '카메라 사진을 붙이는 중';
       image = await vision.takeFrame(operation.signal);
       activity.textContent = '사진과 함께 답변을 만드는 중';
@@ -187,7 +195,7 @@ function mergeDraft(draft, transcript) {
 async function startMicrophone() {
   const local = useKoreanSpeech();
   if (!(local || speech.canListen) || interaction.busy) return;
-  const capture = {draft: input.value, transcript: ''};
+  const capture = {draft: input.value, transcript: '', fromVoice: draftFromVoice};
   microphone = capture;
   const operation = interaction.begin('LISTENING');
   if (local) activity.textContent = '마이크를 여는 중';
@@ -215,6 +223,7 @@ async function startMicrophone() {
     transcribing();
     microphone = null;
     input.value = mergeDraft(capture.draft, transcript);
+    draftFromVoice = capture.fromVoice || input.value.trimEnd().length > capture.draft.trimEnd().length;
     if (autoSend.checked && !capture.draft.trim()) {
       await submit(input.value, operation);
     } else {
@@ -225,6 +234,7 @@ async function startMicrophone() {
     if (!interaction.isCurrent(operation)) return;
     microphone = null;
     input.value = capture.transcript ? mergeDraft(capture.draft, capture.transcript) : capture.draft;
+    draftFromVoice = capture.fromVoice;
     const message = error.message || '마이크를 시작하지 못했어요.';
     interaction.fail(operation, capture.transcript ? `${message} 입력창에 남은 문장을 수정해서 보낼 수 있어요.` : message);
     if (capture.transcript) input.focus();
@@ -235,7 +245,13 @@ byId('composer').addEventListener('submit', event => {
   event.preventDefault();
   void submit(input.value);
 });
-input.addEventListener('input', updateControls);
+input.addEventListener('beforeinput', () => {
+  if (input.selectionStart === 0 && input.selectionEnd === input.value.length) draftFromVoice = false;
+});
+input.addEventListener('input', () => {
+  if (!input.value.trim()) draftFromVoice = false;
+  updateControls();
+});
 input.addEventListener('keydown', event => {
   // IME confirmation also uses Enter while composing Korean and other languages.
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
@@ -281,6 +297,7 @@ byId('clear').addEventListener('click', () => {
   interrupt(false);
   vision.disarm();
   input.value = '';
+  draftFromVoice = false;
   conversation.clear();
   input.focus();
 });

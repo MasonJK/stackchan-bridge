@@ -3,7 +3,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from v2.tests.browser_character import open_simulator, page, v2_server
+from v2.tests.browser_character import SPEECH_FIXTURE, open_simulator, page, v2_server
 
 CAMERA_FIXTURE = """
 (() => {
@@ -30,7 +30,9 @@ CAMERA_FIXTURE = """
     fixture.streams.push(stream);
     return stream;
   };
+  const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   navigator.mediaDevices.getUserMedia = async options => {
+    if (!options.video) return getUserMedia(options);
     fixture.requests.push(options);
     if (fixture.error) throw new DOMException('synthetic camera failure', fixture.error);
     if (fixture.defer) return new Promise(resolve => { fixture.resolveStream = resolve; });
@@ -66,13 +68,12 @@ export const FaceDetector = {
 """
 
 
-def open_camera_simulator(page):
-    page.add_init_script(CAMERA_FIXTURE)
+def open_camera_simulator(page, speech_script=SPEECH_FIXTURE):
     page.route("**/vendor/mediapipe/blaze_face_short_range.tflite", lambda route: route.fulfill(status=200))
     page.route("**/vendor/mediapipe/vision_bundle.mjs", lambda route: route.fulfill(
         content_type="text/javascript", body=FACE_FIXTURE,
     ))
-    open_simulator(page)
+    open_simulator(page, speech_script + CAMERA_FIXTURE)
 
 
 def test_camera_is_opt_in_preview_is_optional_and_disable_releases_resources(page):
