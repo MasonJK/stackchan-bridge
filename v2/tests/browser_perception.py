@@ -13,13 +13,13 @@ CAMERA_FIXTURE = """
   };
   fixture.makeStream = () => {
     const canvas = document.createElement('canvas');
-    canvas.width = 320;
-    canvas.height = 240;
+    canvas.width = fixture.width ?? 320;
+    canvas.height = fixture.height ?? 240;
     const context = canvas.getContext('2d');
     let frame = 0;
     function paint() {
-      context.fillStyle = ++frame % 2 ? '#25405a' : '#58758a';
-      context.fillRect(0, 0, 320, 240);
+      context.fillStyle = fixture.color ?? (++frame % 2 ? '#25405a' : '#58758a');
+      context.fillRect(0, 0, canvas.width, canvas.height);
     }
     paint();
     const stream = canvas.captureStream(15);

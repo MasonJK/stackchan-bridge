@@ -1,17 +1,17 @@
 """Loopback web app and stateless dialogue endpoint."""
 
 import asyncio
+import base64
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
@@ -24,6 +24,12 @@ WEB = ROOT / "web"
 INSTRUCTIONS = (ROOT / "character.txt").read_text(encoding="utf-8")
 TURN_TIMEOUT = 45
 MAX_MESSAGE_LENGTH = 4000
+MAX_MESSAGES = 33
+IMAGE_PREFIX = "data:image/jpeg;base64,"
+MAX_IMAGE_BYTES = 384 * 1024
+MAX_IMAGE_LENGTH = len(IMAGE_PREFIX) + 4 * ((MAX_IMAGE_BYTES + 2) // 3)
+# Allow the full text window even when JSON encodes supplementary characters as surrogate pairs.
+MAX_TURN_BYTES = MAX_MESSAGES * (MAX_MESSAGE_LENGTH * 12 + 100) + MAX_IMAGE_LENGTH + 1024
 
 
 class Message(BaseModel):
@@ -36,7 +42,8 @@ class Message(BaseModel):
 class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    messages: list[Message] = Field(min_length=1, max_length=33)
+    messages: list[Message] = Field(min_length=1, max_length=MAX_MESSAGES)
+    image: str | None = Field(default=None, max_length=MAX_IMAGE_LENGTH, repr=False)
 
     @field_validator("messages")
     @classmethod
@@ -48,6 +55,27 @@ class Turn(BaseModel):
             raise ValueError("Expected alternating dialogue ending with a user message")
         return messages
 
+    @field_validator("image")
+    @classmethod
+    def valid_image(cls, image: str | None) -> str | None:
+        if image is None:
+            return None
+        if not image.startswith(IMAGE_PREFIX):
+            raise ValueError("Expected a JPEG data URL")
+        decoded = base64.b64decode(image[len(IMAGE_PREFIX):], validate=True)
+        if len(decoded) > MAX_IMAGE_BYTES or not decoded.startswith(b"\xff\xd8\xff") or not decoded.endswith(b"\xff\xd9"):
+            raise ValueError("Invalid JPEG snapshot")
+        return image
+
+
+async def bounded_body(request: Request, limit: int, detail: str) -> bytearray:
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > limit:
+            raise HTTPException(413, detail)
+        body.extend(chunk)
+    return body
+
 
 async def wait_for_disconnect(request: Request) -> None:
     while (await request.receive())["type"] != "http.disconnect":
@@ -55,9 +83,12 @@ async def wait_for_disconnect(request: Request) -> None:
 
 
 async def reply_while_connected(request: Request, provider: DialogueProvider, turn: Turn) -> str | None:
-    reply = asyncio.create_task(provider.reply(
-        [message.model_dump() for message in turn.messages], INSTRUCTIONS,
-    ))
+    messages = [message.model_dump() for message in turn.messages]
+    if turn.image:
+        response = provider.reply(messages, INSTRUCTIONS, image=turn.image)
+    else:
+        response = provider.reply(messages, INSTRUCTIONS)
+    reply = asyncio.create_task(response)
     disconnected = asyncio.create_task(wait_for_disconnect(request))
     try:
         done, _ = await asyncio.wait(
@@ -118,10 +149,6 @@ def create_app(
             response.headers["Cache-Control"] = "no-store"
         return response
 
-    @app.exception_handler(RequestValidationError)
-    async def invalid_turn(_: Request, __: RequestValidationError) -> JSONResponse:
-        return JSONResponse({"detail": "메시지 형식 또는 길이를 확인해 주세요."}, status_code=422)
-
     @app.get("/")
     async def simulator() -> FileResponse:
         return FileResponse(WEB / "index.html")
@@ -140,12 +167,8 @@ def create_app(
         if recognizer is None:
             raise HTTPException(503, "PC에 한국어 인식 모델을 설치하고 서버를 다시 시작해 주세요.")
 
-        recording = bytearray()
         try:
-            async for chunk in request.stream():
-                if len(recording) + len(chunk) > MAX_AUDIO_BYTES:
-                    raise HTTPException(413, "녹음이 너무 길어요. 짧게 다시 말해 주세요.")
-                recording.extend(chunk)
+            recording = await bounded_body(request, MAX_AUDIO_BYTES, "녹음이 너무 길어요. 짧게 다시 말해 주세요.")
         except ClientDisconnect:
             return Response(status_code=204)
         if not recording:
@@ -164,7 +187,14 @@ def create_app(
         return JSONResponse({"text": text[:MAX_MESSAGE_LENGTH].rstrip()})
 
     @app.post("/api/reply")
-    async def reply(request: Request, turn: Turn) -> Response:
+    async def reply(request: Request) -> Response:
+        try:
+            body = await bounded_body(request, MAX_TURN_BYTES, "메시지 또는 이미지가 너무 커요.")
+            turn = Turn.model_validate_json(body)
+        except ClientDisconnect:
+            return Response(status_code=204)
+        except ValidationError:
+            raise HTTPException(422, "메시지 형식 또는 길이를 확인해 주세요.") from None
         try:
             text = await reply_while_connected(request, app.state.provider, turn)
         except ProviderError as error:

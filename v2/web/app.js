@@ -5,6 +5,7 @@ import {Interaction} from './interaction.js';
 import {LocalKoreanSpeech} from './local-korean-speech.js';
 import {RecognitionOptions} from './recognition-options.js';
 import {BrowserSpeech} from './speech.js';
+import {VisionInput} from './vision.js';
 import {VoicePicker} from './voice-picker.js';
 
 const byId = id => document.getElementById(id);
@@ -19,7 +20,10 @@ const announcer = byId('announcer');
 const errorBox = byId('error');
 const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
-attachCameraControls(renderer);
+const vision = new VisionInput(
+  byId('camera-video'), byId('vision-ask'), byId('vision-auto'), byId('vision-status'), byId('send'),
+);
+attachCameraControls(renderer, active => vision.setCameraActive(active));
 const speech = new BrowserSpeech();
 const koreanSpeech = new LocalKoreanSpeech();
 const recognitionOptions = new RecognitionOptions(
@@ -104,6 +108,7 @@ function updateControls() {
   voiceSelect.disabled = interaction.busy || !speech.canSpeak;
   voiceLanguage.disabled = voiceSelect.disabled;
   voicePreview.disabled = voiceSelect.disabled;
+  vision.update(interaction.busy, input.value);
 }
 
 function restoreDraft(draft) {
@@ -152,7 +157,14 @@ async function submit(text, voiceOperation = null) {
   input.value = '';
   updateControls();
   try {
-    const reply = await conversation.send(content, operation.signal);
+    let image;
+    if (vision.wantsFrame(content)) {
+      activity.textContent = '카메라 사진을 붙이는 중';
+      image = await vision.takeFrame(operation.signal);
+      activity.textContent = '사진과 함께 답변을 만드는 중';
+    }
+    operation.signal.throwIfAborted();
+    const reply = await conversation.send(content, operation.signal, image);
     if (!interaction.isCurrent(operation)) return;
     pendingDraft = null;
     if (tts.checked && speech.canSpeak) {
@@ -267,6 +279,7 @@ mic.addEventListener('click', event => {
 byId('stop').addEventListener('click', () => interrupt());
 byId('clear').addEventListener('click', () => {
   interrupt(false);
+  vision.disarm();
   input.value = '';
   conversation.clear();
   input.focus();
@@ -301,6 +314,7 @@ async function showModel() {
     const response = await fetch('/api/config');
     if (!response.ok) throw new Error('Config unavailable');
     const {mode, model} = await response.json();
+    vision.setMode(mode);
     if (mode === 'mock') indicator.textContent = '모의 모델';
     else if (mode === 'missing_key') indicator.textContent = `${model} · API 키 필요`;
     else indicator.textContent = model;

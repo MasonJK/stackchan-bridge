@@ -1,4 +1,5 @@
 import asyncio
+from base64 import b64encode
 import json
 
 from fastapi import Request
@@ -7,12 +8,13 @@ import httpx
 import pytest
 
 from v2 import app as app_module
-from v2.app import INSTRUCTIONS, Turn, create_app, reply_while_connected
+from v2.app import IMAGE_PREFIX, INSTRUCTIONS, MAX_IMAGE_BYTES, MAX_TURN_BYTES, Turn, create_app, reply_while_connected
 from v2.local_stt import MAX_AUDIO_BYTES
 from v2.providers import DEFAULT_MODEL, OpenAIProvider, ProviderError, Settings
 
 BASE = "http://127.0.0.1:8766"
 FIRST = {"role": "user", "content": "내 이름은 하나야"}
+JPEG = IMAGE_PREFIX + b64encode(b"\xff\xd8\xffmock jpeg\xff\xd9").decode("ascii")
 
 
 def test_korean_transcription_uses_bounded_audio_on_the_local_origin():
@@ -119,6 +121,67 @@ def test_openai_responses_request(model):
             assert await provider.reply(history, INSTRUCTIONS) == "반가워, 하나!"
 
     asyncio.run(verify())
+
+
+def test_visual_turn_attaches_image_only_to_latest_user_input():
+    history = [FIRST, {"role": "assistant", "content": "반가워!"}, {"role": "user", "content": "지금 뭐가 보여?"}]
+    calls = []
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={"status": "completed", "output": [
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "컵이 보여요."}]},
+        ]})
+
+    async def verify():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+            provider = OpenAIProvider(Settings(model="configurable-vision-model", api_key="synthetic-test-key"), client)
+            assert await provider.reply(history, INSTRUCTIONS, image=JPEG) == "컵이 보여요."
+            await provider.reply(history, INSTRUCTIONS)
+
+    asyncio.run(verify())
+    assert calls[0]["model"] == "configurable-vision-model"
+    assert calls[0]["store"] is False
+    assert calls[0]["input"] == [*history[:-1], {"role": "user", "content": [
+        {"type": "input_text", "text": history[-1]["content"]},
+        {"type": "input_image", "image_url": JPEG, "detail": "low"},
+    ]}]
+    assert calls[1]["input"] == history
+    assert JPEG not in json.dumps(calls[1])
+
+
+def test_unsupported_visual_model_keeps_provider_error_payload_private():
+    def transport(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"message": f"This model does not support image inputs: {JPEG}"}})
+
+    async def verify():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+            provider = OpenAIProvider(Settings(api_key="synthetic-test-key"), client)
+            with pytest.raises(ProviderError, match="이미지 입력을 지원하는 OPENAI_MODEL") as error:
+                await provider.reply([FIRST], INSTRUCTIONS, image=JPEG)
+            assert JPEG not in str(error.value)
+
+    asyncio.run(verify())
+
+
+def test_vision_api_accepts_one_inline_jpeg_and_rejects_invalid_and_oversized_data():
+    with TestClient(create_app(Settings(mock=True)), base_url=BASE) as client:
+        payload = {"messages": [FIRST], "image": JPEG}
+        response = client.post("/api/reply", json=payload)
+        assert response.status_code == 200
+        assert "카메라 이미지 한 장" in response.json()["text"]
+        assert response.headers["cache-control"] == "no-store"
+        assert client.post("/api/reply", json=payload, headers={"Origin": "https://example.com"}).status_code == 403
+
+        invalid_images = ("https://example.com/image.jpg", IMAGE_PREFIX + "invalid !", [JPEG, JPEG],
+                          IMAGE_PREFIX + "A" * (MAX_IMAGE_BYTES * 2))
+        for image in invalid_images:
+            response = client.post("/api/reply", json={**payload, "image": image})
+            assert response.status_code == 422
+            assert response.json() == {"detail": "메시지 형식 또는 길이를 확인해 주세요."}
+        assert client.post("/api/reply", content=b"x" * (MAX_TURN_BYTES + 1), headers={
+            "Content-Type": "application/json",
+        }).status_code == 413
 
 
 @pytest.mark.parametrize(("status", "expected"), [(401, 502), (429, 429), (404, 502), (500, 502)])

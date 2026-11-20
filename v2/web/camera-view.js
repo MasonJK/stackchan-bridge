@@ -2,7 +2,7 @@ import {Camera} from './camera.js';
 import {Gaze} from './gaze.js';
 import {FaceTracker} from './perception.js';
 
-export function attachCameraControls(renderer) {
+export function attachCameraControls(renderer, onCameraActive) {
   const start = document.getElementById('camera-start');
   const stop = document.getElementById('camera-stop');
   const preview = document.getElementById('camera-preview');
@@ -21,6 +21,7 @@ export function attachCameraControls(renderer) {
       preview.disabled = !active;
       video.hidden = !active || !preview.checked;
       status.textContent = message;
+      onCameraActive(active);
     },
     onFaces(result, time) {
       const observation = faces.update(result, time);

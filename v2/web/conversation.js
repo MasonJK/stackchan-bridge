@@ -8,15 +8,17 @@ export class Conversation {
     this.onChange = onChange;
   }
 
-  async send(content, signal) {
+  async send(content, signal, image) {
     const user = {role: 'user', content};
     this.#pending = user;
     this.#notify('pending');
     try {
+      const payload = {messages: [...this.#messages.slice(-HISTORY_WINDOW), user]};
+      if (image) payload.image = image;
       const response = await fetch('/api/reply', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({messages: [...this.#messages.slice(-HISTORY_WINDOW), user]}),
+        body: JSON.stringify(payload),
         signal,
       });
       const data = await response.json();
