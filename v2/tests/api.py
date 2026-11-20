@@ -11,6 +11,7 @@ from v2 import app as app_module
 from v2.app import IMAGE_PREFIX, INSTRUCTIONS, MAX_IMAGE_BYTES, MAX_TURN_BYTES, Turn, create_app, reply_while_connected
 from v2.local_stt import MAX_AUDIO_BYTES
 from v2.providers import DEFAULT_MODEL, OpenAIProvider, ProviderError, Settings
+from v2.replies import MAX_SURPRISE_MS, NEUTRAL_CUE, REPLY_FORMAT, DialogueReply, parse_reply
 
 BASE = "http://127.0.0.1:8766"
 FIRST = {"role": "user", "content": "내 이름은 하나야"}
@@ -58,6 +59,9 @@ def test_mock_context_is_supplied_each_turn_and_reset_by_the_client():
         first = client.post("/api/reply", json={"messages": [FIRST]})
         assert first.status_code == 200
         assert "하나" in first.json()["text"]
+        assert {key: value for key, value in first.json().items() if key != "text"} == {
+            "emotion": "calm", "intensity": .55, "durationMs": 3000,
+        }
         second = {"role": "user", "content": "내 이름을 기억해?"}
         followup = client.post("/api/reply", json={"messages": [
             FIRST, {"role": "assistant", "content": first.json()["text"]}, second,
@@ -95,8 +99,11 @@ def test_rejects_invalid_dialogue_without_echoing_input(messages):
 @pytest.mark.parametrize("model", [DEFAULT_MODEL, "custom-model"])
 def test_openai_responses_request(model):
     history = [FIRST, {"role": "assistant", "content": "안녕!"}, FIRST]
+    calls = []
+    structured = model == DEFAULT_MODEL
 
     def transport(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
         assert str(request.url) == "https://api.openai.com/v1/responses"
         assert request.headers["authorization"] == "Bearer synthetic-test-key"
         data = json.loads(request.content)
@@ -106,21 +113,30 @@ def test_openai_responses_request(model):
         assert data["store"] is False
         assert "tools" not in data
         assert data.get("reasoning") == ({"effort": "low"} if model == DEFAULT_MODEL else None)
+        assert data.get("text") == ({"format": REPLY_FORMAT} if structured else None)
+        output = (json.dumps({"text": "반가워, 하나!", "emotion": "joy", "intensity": .73, "durationMs": 2600})
+                  if structured else "반가워, 하나!")
         return httpx.Response(200, json={
             "status": "completed", "output": [
                 {"type": "reasoning", "summary": []},
                 {"type": "message", "role": "assistant", "content": [
-                    {"type": "output_text", "text": "반가워, 하나!"},
+                    {"type": "output_text", "text": output},
                 ]},
             ],
         })
 
     async def verify():
         async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
-            provider = OpenAIProvider(Settings(model=model, api_key="synthetic-test-key"), client)
-            assert await provider.reply(history, INSTRUCTIONS) == "반가워, 하나!"
+            settings = Settings(model=model, api_key="synthetic-test-key", structured_replies=structured)
+            reply = await OpenAIProvider(settings, client).reply(history, INSTRUCTIONS)
+            assert reply.text == "반가워, 하나!"
+            assert reply.cue.emotion == ("joy" if structured else "neutral")
 
     asyncio.run(verify())
+    assert len(calls) == 1
+    assert REPLY_FORMAT["strict"] is True
+    assert REPLY_FORMAT["schema"]["required"] == ["text", "emotion", "intensity", "durationMs"]
+    assert REPLY_FORMAT["schema"]["additionalProperties"] is False
 
 
 def test_visual_turn_attaches_image_only_to_latest_user_input():
@@ -129,17 +145,21 @@ def test_visual_turn_attaches_image_only_to_latest_user_input():
 
     def transport(request: httpx.Request) -> httpx.Response:
         calls.append(json.loads(request.content))
+        output = json.dumps({"text": "컵이 보여요.", "emotion": "curiosity", "intensity": .38, "durationMs": 2900})
         return httpx.Response(200, json={"status": "completed", "output": [
-            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "컵이 보여요."}]},
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": output}]},
         ]})
 
     async def verify():
         async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
             provider = OpenAIProvider(Settings(model="configurable-vision-model", api_key="synthetic-test-key"), client)
-            assert await provider.reply(history, INSTRUCTIONS, image=JPEG) == "컵이 보여요."
+            visual = await provider.reply(history, INSTRUCTIONS, image=JPEG)
+            assert visual.text == "컵이 보여요."
+            assert visual.cue.emotion == "curiosity"
             await provider.reply(history, INSTRUCTIONS)
 
     asyncio.run(verify())
+    assert len(calls) == 2
     assert calls[0]["model"] == "configurable-vision-model"
     assert calls[0]["store"] is False
     assert calls[0]["input"] == [*history[:-1], {"role": "user", "content": [
@@ -148,6 +168,82 @@ def test_visual_turn_attaches_image_only_to_latest_user_input():
     ]}]
     assert calls[1]["input"] == history
     assert JPEG not in json.dumps(calls[1])
+
+
+@pytest.mark.parametrize(("emotion", "intensity", "duration", "expected_duration"), [
+    ("neutral", 0, 0, 0), ("joy", .91, 3500, 3500), ("curiosity", .14, 2700, 2700),
+    ("surprise", 1, 4200, MAX_SURPRISE_MS), ("concern", .42, 6200, 6200), ("calm", .27, 6500, 6500),
+])
+def test_structured_reply_validates_all_emotions(emotion, intensity, duration, expected_duration):
+    reply = parse_reply(json.dumps({
+        "text": "  응, 알겠어.  ", "emotion": emotion, "intensity": intensity, "durationMs": duration,
+    }), use_emotion=True)
+    assert reply.text == "응, 알겠어."
+    assert reply.cue.model_dump(by_alias=True) == {
+        "emotion": emotion, "intensity": intensity, "durationMs": expected_duration,
+    }
+
+
+@pytest.mark.parametrize("metadata", [
+    {}, {"emotion": "other"}, {"intensity": True}, {"intensity": float("nan")}, {"intensity": 1.1},
+    {"intensity": -.1}, {"intensity": "0.5"}, {"durationMs": None}, {"durationMs": -1},
+    {"durationMs": 6501}, {"durationMs": 1.5}, {"detail": "ignore"},
+])
+def test_invalid_emotion_keeps_reply_text(metadata):
+    fields = {"emotion": "joy", "intensity": .6, "durationMs": 2000, **metadata} if metadata else {}
+    assert parse_reply(json.dumps({"text": "괜찮아요.", **fields}), use_emotion=True) == DialogueReply("괜찮아요.")
+
+
+@pytest.mark.parametrize("output", [
+    "응, 이어서 말해 줘.",
+    '{"text":"응, 이어서 말해 줘.","emotion":',
+    '```json\n{"text":"응, 이어서 말해 줘.","emotion":null}\n```',
+])
+def test_plain_and_partially_structured_outputs_do_not_expose_metadata(output):
+    assert parse_reply(output, use_emotion=True) == DialogueReply("응, 이어서 말해 줘.")
+
+
+def test_refusal_is_returned_with_neutral_emotion():
+    def transport(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"status": "completed", "output": [
+            {"type": "message", "role": "assistant", "content": [{"type": "refusal", "refusal": "도와드리기 어려워요."}]},
+        ]})
+
+    async def verify():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+            provider = OpenAIProvider(Settings(api_key="synthetic-test-key"), client)
+            reply = await provider.reply([FIRST], INSTRUCTIONS)
+            assert reply == DialogueReply("도와드리기 어려워요.", NEUTRAL_CUE)
+
+    asyncio.run(verify())
+
+
+def test_incompatible_model_switches_later_turns_without_replaying_the_request():
+    calls = []
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content))
+        if len(calls) == 1:
+            return httpx.Response(400, json={"error": {
+                "code": "unsupported_value", "param": "text.format",
+                "message": "Private provider diagnostic about structured output",
+            }})
+        return httpx.Response(200, json={"status": "completed", "output": [
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "다시 연결됐어요."}]},
+        ]})
+
+    async def verify():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+            provider = OpenAIProvider(Settings(model="legacy-model", api_key="synthetic-test-key"), client)
+            with pytest.raises(ProviderError, match="다시 보내면") as error:
+                await provider.reply([FIRST], INSTRUCTIONS)
+            assert "Private provider diagnostic" not in str(error.value)
+            assert len(calls) == 1
+            assert await provider.reply([FIRST], INSTRUCTIONS) == DialogueReply("다시 연결됐어요.")
+
+    asyncio.run(verify())
+    assert len(calls) == 2
+    assert "text" in calls[0] and "text" not in calls[1]
 
 
 def test_unsupported_visual_model_keeps_provider_error_payload_private():

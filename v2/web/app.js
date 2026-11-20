@@ -21,7 +21,7 @@ const announcer = byId('announcer');
 const errorBox = byId('error');
 const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
-attachEmotionControls(byId('emotion-playground'), renderer);
+const emotionControls = attachEmotionControls(byId('emotion-playground'), renderer);
 const vision = new VisionInput(
   byId('camera-video'), byId('vision-ask'), byId('vision-auto'), byId('vision-status'), byId('send'),
 );
@@ -169,8 +169,9 @@ async function submit(text, voiceOperation = null) {
     const reply = await conversation.send(content, operation.signal, image);
     if (!interaction.isCurrent(operation)) return;
     pendingDraft = null;
+    emotionControls.applyReply(reply);
     if (tts.checked && speech.canSpeak) {
-      await play(reply, operation, voicePicker.forReply(reply));
+      await play(reply.text, operation, voicePicker.forReply(reply.text));
     }
     interaction.finish(operation);
   } catch (error) {
@@ -284,6 +285,7 @@ byId('clear').addEventListener('click', () => {
   vision.disarm();
   input.value = '';
   conversation.clear();
+  renderer.setEmotion({emotion: 'neutral'});
   input.focus();
 });
 tts.addEventListener('change', () => {

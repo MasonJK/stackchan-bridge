@@ -17,6 +17,7 @@ from starlette.requests import ClientDisconnect
 
 from .local_stt import AUDIO_CONTENT_TYPES, MAX_AUDIO_BYTES, KoreanSpeech, SpeechError, installed_korean_speech
 from .providers import DialogueProvider, MockProvider, OpenAIProvider, ProviderError, Settings
+from .replies import DialogueReply
 
 PORT = 8766
 ROOT = Path(__file__).resolve().parent
@@ -82,7 +83,7 @@ async def wait_for_disconnect(request: Request) -> None:
         pass
 
 
-async def reply_while_connected(request: Request, provider: DialogueProvider, turn: Turn) -> str | None:
+async def reply_while_connected(request: Request, provider: DialogueProvider, turn: Turn) -> DialogueReply | None:
     messages = [message.model_dump() for message in turn.messages]
     if turn.image:
         response = provider.reply(messages, INSTRUCTIONS, image=turn.image)
@@ -196,11 +197,11 @@ def create_app(
         except ValidationError:
             raise HTTPException(422, "메시지 형식 또는 길이를 확인해 주세요.") from None
         try:
-            text = await reply_while_connected(request, app.state.provider, turn)
+            answer = await reply_while_connected(request, app.state.provider, turn)
         except ProviderError as error:
             raise HTTPException(error.status, str(error)) from error
-        if text is None:
+        if answer is None:
             return Response(status_code=204)
-        return JSONResponse({"text": text[:MAX_MESSAGE_LENGTH].rstrip()})
+        return JSONResponse({"text": answer.text[:MAX_MESSAGE_LENGTH].rstrip(), **answer.cue.model_dump(by_alias=True)})
 
     return app
