@@ -38,7 +38,7 @@ The same command can drive a future hardware adapter, which will own angle calib
 
 ## V2.4-A emotion and head motion
 
-The standalone V2 character runs on port 8766. The manual playground calls `BehaviorRenderer.setEmotion({emotion: 'joy', intensity: 0.8, durationMs: 3000})`. The names are `neutral`, `joy`, `curiosity`, `surprise`, `concern`, and `calm`. A finite intensity is clamped to 0–1. The duration holds the reached expression for that many milliseconds after the transition. Omit it for the emotion's default hold, or pass `null` to keep the emotion until the next update. Set `emotion: 'neutral'` or intensity 0 to ease back to neutral. Conversation and camera activity leave the emotion timeline running.
+The standalone V2 character runs on port 8766. The manual playground calls `BehaviorRenderer.setEmotion({emotion: 'joy', intensity: 0.8, durationMs: 3000})`. The names are `neutral`, `joy`, `curiosity`, `surprise`, `concern`, and `calm`. A finite intensity is clamped to 0–1. The duration holds the reached expression for that many milliseconds after the transition. Omit it for the emotion's default hold, or pass `null` to keep the emotion until the next update. Call `setEmotion({emotion: 'neutral'})` or pass intensity 0 to ease back to the default pose. Conversation and camera activity leave the emotion timeline running.
 
 - `EmotionController` interpolates the current mix of emotions with configurable transition and release times. A new update starts from the visible mix, including during decay.
 - `ExpressionRenderer` morphs the existing SVG eyes, brows, and mouth and schedules brief blinks. The CSS speaking animation uses a mouth shape sized by the current emotion. The listening and thinking poses still apply.

@@ -6,6 +6,7 @@ const neutral = {
 };
 
 const expressions = {
+  neutral: {eyeTop: 24, eyeBottom: 22, mouthWidth: 16, mouthBend: 11, blush: .49},
   joy: {
     eyeY: 126, eyeWidth: 16, eyeTop: 21, eyeBottom: -8,
     mouthWidth: 21, mouthBend: 18, mouthOpening: 9, blush: .84, warmth: 1, blinkMs: 3900,
@@ -56,7 +57,7 @@ function facialPose(weights, behavior) {
   }
 
   // Focus and error cues affect the neutral part of the face, leaving an active expression legible.
-  const neutralWeight = Math.max(0, 1 - total);
+  const neutralWeight = Math.max(0, 1 - total + Math.sqrt(weights.neutral));
   if (behavior === 'generate' || behavior === 'transcribe') {
     mood.mouthBend -= 12 * neutralWeight;
     mood.mouthWidth -= 6 * neutralWeight;

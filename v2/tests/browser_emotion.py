@@ -43,7 +43,7 @@ def test_timeline_blends_sustains_expires_and_can_be_interrupted(page):
       const neutral = mood.read(12600);
       const supported = EMOTIONS.map(emotion => {
         mood.set({emotion, intensity: 2, durationMs: null}, 13000);
-        return mood.read(13700);
+        return mood.read(13800);
       });
       mood.set({emotion: 'joy', intensity: 0}, 14000);
       return {initial, rising, hold, decay, expired, before, after, mixed,
@@ -64,7 +64,7 @@ def test_timeline_blends_sustains_expires_and_can_be_interrupted(page):
     assert [entry["emotion"] for entry in result["supported"]] == [
         "neutral", "joy", "curiosity", "surprise", "concern", "calm",
     ]
-    assert [entry["intensity"] for entry in result["supported"]] == [0, 1, 1, 1, 1, 1]
+    assert [entry["intensity"] for entry in result["supported"]] == [1] * 6
 
 
 def test_motion_is_relative_to_gaze_continuous_and_limited(page):
@@ -125,6 +125,10 @@ def test_playground_renders_six_expressions_and_continuous_intensity(page):
         expect(active).to_have_text("0.18")
         paths.add(mouth.get_attribute("d"))
     assert len(paths) == 6
+    apply_emotion(page, "neutral", .6)
+    expect(emotion_label).to_have_text("중립")
+    expect(active).to_have_text("0.60")
+    assert mouth.get_attribute("d") != neutral_path
 
     apply_emotion(page, "joy", .18)
     expect(emotion_label).to_have_text("기쁨")
