@@ -35,7 +35,6 @@ export class VisionInput {
   #cameraActive = false;
   #busy = false;
   #mode = null;
-  #voiceDraft = false;
 
   constructor(video, arm, automatic, status, send) {
     this.video = video;
@@ -62,9 +61,8 @@ export class VisionInput {
     this.render();
   }
 
-  update(busy, voiceDraft) {
+  update(busy) {
     this.#busy = busy;
-    this.#voiceDraft = voiceDraft;
     this.render();
   }
 
@@ -73,15 +71,15 @@ export class VisionInput {
     this.render();
   }
 
-  wantsFrame(fromVoice) {
-    return this.#armed || (fromVoice && this.automatic.checked && this.#cameraActive);
+  wantsFrame() {
+    return this.#armed || (this.automatic.checked && this.#cameraActive);
   }
 
   render() {
     this.arm.disabled = this.#busy || (!this.#cameraActive && !this.#armed);
     this.arm.setAttribute('aria-pressed', String(this.#armed));
     this.automatic.disabled = this.#busy;
-    const label = this.wantsFrame(this.#voiceDraft) ? '사진과 보내기' : '보내기';
+    const label = this.wantsFrame() ? '사진과 보내기' : '보내기';
     if (this.send.textContent !== label) this.send.textContent = label;
 
     const destination = this.#mode === 'mock' ? '모의 모드로 전달돼요.' : 'OpenAI 모드에서는 사진을 OpenAI API로 보내요.';
@@ -91,7 +89,7 @@ export class VisionInput {
         ? '다음 메시지에 카메라 사진 한 장을 붙여요. ' + destination
         : '카메라를 다시 켜거나 카메라 질문 선택을 해제해 주세요.';
     } else if (this.automatic.checked) {
-      message = '카메라가 켜져 있으면 음성 메시지마다 새 사진 한 장을 붙여요. ' + destination;
+      message = '카메라가 켜져 있으면 메시지를 보낼 때마다 새 사진 한 장을 붙여요. ' + destination;
     } else {
       message = this.#cameraActive ? '' : '카메라를 켜면 사진과 함께 메시지를 보낼 수 있어요.';
     }

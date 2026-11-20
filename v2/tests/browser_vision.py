@@ -93,7 +93,7 @@ def test_opted_in_voice_statements_send_fresh_images_while_gaze_and_tts_continue
     expect(page.locator("#state")).to_have_text("IDLE")
 
     page.locator("#vision-auto").check()
-    expect(page.locator("#vision-status")).to_contain_text("음성 메시지마다 새 사진 한 장")
+    expect(page.locator("#vision-status")).to_contain_text("메시지를 보낼 때마다 새 사진 한 장")
     page.locator("#tts").check()
     with page.expect_request("**/api/reply") as request:
         speak(page, "빨간 컵을 보여줄게.")
@@ -123,39 +123,44 @@ def test_opted_in_voice_statements_send_fresh_images_while_gaze_and_tts_continue
     assert request.value.post_data_json["image"] != first_image
     assert all(set(entry) == {"role", "content"} for entry in request.value.post_data_json["messages"])
     expect(page.locator("#state")).to_have_text("IDLE")
-    assert "image" not in turn(page, "What am I holding?")
 
 
-def test_edited_transcript_keeps_its_photo_but_replacing_it_with_typing_does_not(page):
+def test_opted_in_typed_statements_take_fresh_images_at_send(page):
     open_camera_simulator(page)
+    page.evaluate("cameraFixture.color = '#c71923'")
     start_camera(page)
     page.locator("#vision-auto").check()
     page.locator("#tts").uncheck()
     draft = page.locator("#input")
     send = page.locator("#send")
-    speak(page, "오늘 컵을 샀어")
-    expect(draft).to_have_value("오늘 컵을 샀어")
-    draft.press("End")
-    draft.press(".")
+    submitted = []
+    page.on("request", lambda request: submitted.append(request) if request.url.endswith("/api/reply") else None)
+    draft.fill("빨간 컵을 가져왔어.")
     expect(send).to_have_text("사진과 보내기")
-    with page.expect_request("**/api/reply") as request:
-        send.click()
-    assert "image" in request.value.post_data_json
-    assert request.value.post_data_json["messages"][-1]["content"] == "오늘 컵을 샀어."
-    expect(page.locator("#state")).to_have_text("IDLE")
-
-    speak(page, "말로 만든 초안")
-    expect(send).to_have_text("사진과 보내기")
-    draft.press("Control+a")
-    draft.press("x")
-    expect(draft).to_have_value("x")
-    expect(send).to_have_text("보내기")
+    video_time = page.locator("#camera-video").evaluate("video => video.currentTime")
+    page.wait_for_function("time => document.querySelector('#camera-video').currentTime > time + .15", arg=video_time)
+    assert submitted == []
     with page.expect_request("**/api/reply") as request:
         draft.press("Enter")
-    assert "image" not in request.value.post_data_json
+    first = request.value.post_data_json
+    assert first["image"].startswith("data:image/jpeg;base64,")
+    assert first["messages"][-1]["content"] == "빨간 컵을 가져왔어."
+    expect(page.locator("#state")).to_have_text("IDLE")
+
+    video_time = page.locator("#camera-video").evaluate("video => video.currentTime")
+    page.evaluate("cameraFixture.color = '#15c927'")
+    page.wait_for_function("time => document.querySelector('#camera-video').currentTime > time + .15", arg=video_time)
+    second = turn(page, "지금은 녹색 컵이야.")
+    assert second["image"] != first["image"]
+    assert all(set(entry) == {"role", "content"} for entry in second["messages"])
+    expect(page.locator("#state")).to_have_text("IDLE")
+
+    page.locator("#vision-auto").uncheck()
+    expect(send).to_have_text("보내기")
+    assert "image" not in turn(page, "그다음에는 사진 첨부를 껐어.")
 
 
-def test_voice_send_uses_text_when_camera_is_unavailable(page):
+def test_both_input_methods_use_text_when_camera_is_unavailable(page):
     open_camera_simulator(page)
     expect(page.locator("#vision-ask")).to_be_disabled()
     page.locator("#vision-auto").check()
@@ -168,6 +173,8 @@ def test_voice_send_uses_text_when_camera_is_unavailable(page):
         speak(page, "오늘은 책상을 정리했어.")
     assert "image" not in request.value.post_data_json
     expect(page.locator("#state")).to_have_text("IDLE")
+    expect(page.locator("#send")).to_have_text("보내기")
+    assert "image" not in turn(page, "계속 입력할 수 있어.")
 
 
 def test_local_korean_voice_turn_also_includes_a_snapshot(page):

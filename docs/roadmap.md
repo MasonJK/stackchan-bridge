@@ -39,7 +39,7 @@ Track each milestone and reproducible bugs through GitHub Issues. Open feature b
 
 ## V2.3 · Multimodal camera conversation
 
-- [x] Explicit single-frame attachment and opt-in snapshots for each spoken message while the camera is active
+- [x] Explicit single-frame attachment and opt-in snapshots for each typed or spoken message while the camera is active
 - [x] Responses API vision input in the existing text and speech conversation
 - [x] Mocked and fixture-based checks for image limits, cancellation, continuity, and concurrent gaze
 - [ ] Accept with a real Windows 11 webcam and an OpenAI project that can use the configured vision model
