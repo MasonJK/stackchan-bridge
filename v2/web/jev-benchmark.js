@@ -1,4 +1,5 @@
 import {applyDecision, canReplay, decisionRequest, problem} from './jev-view.js';
+import {attachExperiment} from './experiment-view.js';
 
 function safeUsage(usage) {
   return Object.fromEntries(['input_tokens', 'output_tokens', 'cost']
@@ -11,7 +12,32 @@ function cue(value) {
   return {emotion, intensity, emotionIntensity, behavior, behaviorIntensity, durationMs};
 }
 
-export function attachBenchmark(panel, renderer, isBusy, replayed, showComparison) {
+function baselineFailure(value) {
+  if (value?.error !== 'baseline_error') return undefined;
+  const categories = ['missing_key', 'authentication', 'rate_limit', 'timeout', 'network', 'unavailable',
+    'unsupported', 'parsing', 'provider_error'];
+  return {
+    error: 'baseline_error',
+    category: categories.includes(value.category) ? value.category : undefined,
+    upstreamStatus: Number.isInteger(value.upstreamStatus) && value.upstreamStatus >= 100 && value.upstreamStatus <= 599
+      ? value.upstreamStatus : undefined,
+    attempts: Number.isInteger(value.attempts) && value.attempts >= 1 && value.attempts <= 3 ? value.attempts : undefined,
+  };
+}
+
+function savedJev(value) {
+  if (!value) return undefined;
+  const evidence = {
+    prediction: canReplay(value.prediction, true) ? cue(value.prediction) : undefined,
+    decision: canReplay(value.decision, true) ? cue(value.decision) : undefined,
+    confidence: value.confidence, probabilities: value.probabilities, scoreConfidence: value.scoreConfidence,
+    faceDetected: value.faceDetected, adjustments: value.adjustments, error: value.error,
+  };
+  if (!evidence.prediction && !evidence.decision && !evidence.error) return undefined;
+  return evidence;
+}
+
+export function attachBenchmark(panel, renderer, isBusy, replayed, showComparison, beforeExperimentReplay) {
   const enable = document.getElementById('jev-enable');
   const open = panel.querySelector('#jev-benchmark');
   const recording = panel.querySelector('#jev-record');
@@ -20,6 +46,7 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
   const upload = panel.querySelector('#jev-import');
   const single = panel.querySelector('#jev-bench-one');
   const all = panel.querySelector('#jev-bench-all');
+  const capture = panel.querySelector('#exp-capture');
   const stop = panel.querySelector('#jev-bench-stop');
   const replayLlm = panel.querySelector('#jev-replay-llm');
   const replayJev = panel.querySelector('#jev-replay-jev');
@@ -30,26 +57,32 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
   const records = [];
   let scenarios = [];
   let batch = null;
+  const experiment = attachExperiment(panel.querySelector('#jev-experiment'), renderer, {
+    scenarioId: () => choice.value, scenarios: () => scenarios,
+    samples: () => [...lastResults.values()], isBusy: () => Boolean(batch) || isBusy(), beforeExperimentReplay,
+  });
 
   function update() {
     const selected = lastResults.get(choice.value);
     const enabled = enable.checked && !enable.disabled && scenarios.length > 0 && !batch;
-    single.disabled = all.disabled = !enabled;
+    single.disabled = all.disabled = capture.disabled = !enabled;
     stop.disabled = !batch;
     choice.disabled = Boolean(batch);
     replayLlm.disabled = !canReplay(selected?.llm) || Boolean(batch);
     replayJev.disabled = !canReplay(selected?.jev?.decision, true) || Boolean(batch);
     download.disabled = records.length === 0;
+    experiment.update();
   }
 
   function record({scenarioId, event, mode, source, llm, jev, endToEndMs}) {
     if (!recording.checked) return;
     const eventRecord = {
       at: new Date().toISOString(), scenarioId, event, mode, source, endToEndMs,
-      llm: llm && {...cue(llm), error: llm.error, latencyMs: llm.latencyMs, usage: safeUsage(llm.usage)},
+      llm: llm && {...cue(llm), ...baselineFailure(llm), latencyMs: llm.latencyMs, usage: safeUsage(llm.usage), attempts: llm.attempts},
       jev: jev && {prediction: cue(jev.prediction), decision: cue(jev.decision), error: jev.error,
         latencyMs: jev.latencyMs, usage: safeUsage(jev.usage), confidence: jev.confidence,
-        probabilities: jev.probabilities, adjustments: jev.adjustments, reactionProbability: jev.reactionProbability},
+        probabilities: jev.probabilities, scoreConfidence: jev.scoreConfidence, faceDetected: jev.faceDetected,
+        adjustments: jev.adjustments, reactionProbability: jev.reactionProbability},
     };
     if (records.length >= 500) records.shift();
     records.push(eventRecord);
@@ -79,7 +112,7 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
     }
   }
 
-  async function run(ids) {
+  async function run(ids, jevOnly = false) {
     if (batch || !enable.checked || enable.disabled || isBusy()) return;
     const current = new AbortController();
     batch = current;
@@ -91,12 +124,14 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
         current.signal.throwIfAborted();
         if (isBusy()) break;
         status.textContent = `비교 중 ${completed + 1} / ${ids.length}`;
-        const result = await decisionRequest('/api/jev/benchmark', {scenarioId: id}, current.signal);
+        const payload = jevOnly ? {scenarioId: id, jevOnly: true} : {scenarioId: id};
+        const result = await decisionRequest('/api/jev/benchmark', payload, current.signal);
         current.signal.throwIfAborted();
         choice.value = id;
         if (result.error) {
           failed++;
           const comparison = {scenarioId: id, source: 'benchmark', jev: {error: result.error}};
+          lastResults.set(id, comparison);
           record(comparison);
           showComparison(comparison);
           break;
@@ -105,7 +140,7 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
         lastResults.set(id, comparison);
         record(comparison);
         showScenario();
-        failed += Number(Boolean(result.jev.error || result.llm.error));
+        failed += Number(Boolean(result.jev.error || result.llm?.error));
         completed++;
       }
       status.textContent = `${completed}건 비교 완료 · 실패 ${failed}건`;
@@ -114,6 +149,7 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
     } finally {
       if (batch === current) batch = null;
       update();
+      if (jevOnly) await experiment.prepare();
     }
   }
 
@@ -133,17 +169,19 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
     upload.value = '';
     try {
       if (file.size > 1_000_000) throw new Error('File too large');
-      const results = JSON.parse(await file.text());
+      const document = JSON.parse(await file.text());
+      const results = Array.isArray(document) ? document : document?.study?.rows?.map(row => ({
+        scenarioId: row.scenarioId, jev: row.evidence
+          ? {...row.evidence, decision: row.conditions?.joint?.strict?.decision}
+          : row.error !== 'missing' ? {error: row.error} : undefined,
+      }));
       if (!Array.isArray(results)) throw new Error('Expected exported comparisons');
       const known = new Set(scenarios.map(item => item.id));
       let loaded = 0;
       for (const item of results) {
         if (!known.has(item?.scenarioId)) continue;
-        const llm = canReplay(item.llm) ? cue(item.llm) : undefined;
-        const jev = canReplay(item.jev?.decision, true) ? {
-          decision: cue(item.jev.decision),
-          prediction: canReplay(item.jev.prediction, true) ? cue(item.jev.prediction) : undefined,
-        } : undefined;
+        const llm = canReplay(item.llm) ? cue(item.llm) : baselineFailure(item.llm);
+        const jev = savedJev(item.jev);
         if (!llm && !jev) continue;
         lastResults.set(item.scenarioId, {scenarioId: item.scenarioId, llm, jev});
         loaded++;
@@ -157,10 +195,11 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
 
   enable.addEventListener('change', () => { if (!enable.checked) batch?.abort(); update(); });
   open.addEventListener('toggle', () => void loadScenarios());
-  choice.addEventListener('change', showScenario);
+  choice.addEventListener('change', () => { renderer.endReplay(); showScenario(); });
   upload.addEventListener('change', () => void loadResults());
   single.addEventListener('click', () => void run([choice.value]));
   all.addEventListener('click', () => void run(scenarios.map(scenario => scenario.id)));
+  capture.addEventListener('click', () => void run(scenarios.map(scenario => scenario.id), true));
   stop.addEventListener('click', () => batch?.abort());
   replayLlm.addEventListener('click', () => replay('llm'));
   replayJev.addEventListener('click', () => replay('jev'));

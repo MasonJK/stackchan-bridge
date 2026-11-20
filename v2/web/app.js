@@ -1,4 +1,4 @@
-import {BehaviorRenderer} from './behavior.js?v=2.4-b2';
+import {BehaviorRenderer} from './behavior.js?v=2.4-c';
 import {attachCameraControls} from './camera-view.js?v=2.4-b2';
 import {Conversation} from './conversation.js?v=2.4-b2';
 import {attachEmotionControls} from './emotion-view.js?v=2.4-b2';
@@ -25,8 +25,9 @@ const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
 const emotionControls = attachEmotionControls(byId('emotion-playground'), renderer, () => jev.manual());
 const benchmark = attachBenchmark(byId('jev-panel'), renderer, () => interaction.busy,
-  (kind, behavior) => jev.replayed(kind, behavior), result => jev.showBenchmark(result));
-const jev = attachJevControls(byId('jev-panel'), renderer, emotionControls, () => interaction.busy, benchmark.record);
+  (kind, behavior) => jev.replayed(kind, behavior), result => jev.showBenchmark(result), () => jev.stop());
+const jev = attachJevControls(byId('jev-panel'), renderer, emotionControls,
+  () => interaction.busy || renderer.replaying, benchmark.record);
 const vision = new VisionInput(
   byId('camera-video'), byId('vision-ask'), byId('vision-auto'), byId('vision-status'), byId('send'),
 );

@@ -220,7 +220,7 @@ def send_text(page, text):
 
 def observe_cues(page):
     page.evaluate("""async () => {
-      const {BehaviorRenderer} = await import('/assets/behavior.js?v=2.4-b2');
+      const {BehaviorRenderer} = await import('/assets/behavior.js?v=2.4-c');
       const setEmotion = BehaviorRenderer.prototype.setEmotion;
       window.observedCues = [];
       BehaviorRenderer.prototype.setEmotion = function(cue) {

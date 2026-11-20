@@ -40,9 +40,18 @@ class Settings:
 
 
 class ProviderError(Exception):
-    def __init__(self, message: str, status: int = 502):
+    def __init__(
+        self, message: str, status: int = 502, *, category: str = "provider_error",
+        upstream_status: int | None = None,
+    ):
         super().__init__(message)
         self.status = status
+        self.category = category
+        self.upstream_status = upstream_status
+
+    @property
+    def recoverable(self) -> bool:
+        return self.category in ("rate_limit", "timeout", "network", "unavailable")
 
 
 class DialogueProvider(Protocol):
@@ -103,7 +112,7 @@ class OpenAIProvider:
         image: str | None = None, fixed_reply: str | None = None,
     ) -> DialogueReply:
         if not self.settings.api_key:
-            raise ProviderError("서버에서 OPENAI_API_KEY를 설정하거나 모의 모드로 실행해 주세요.", 503)
+            raise ProviderError("서버에서 OPENAI_API_KEY를 설정하거나 모의 모드로 실행해 주세요.", 503, category="missing_key")
 
         model = self.settings.model
         model_input: list[dict] = list(messages)
@@ -126,7 +135,7 @@ class OpenAIProvider:
             payload["reasoning"] = {"effort": "low"}
         structured = self.structured_replies
         if fixed_reply is not None and not structured:
-            raise ProviderError("고정 답변 비교에는 구조화 응답을 지원하는 모델이 필요해요.")
+            raise ProviderError("고정 답변 비교에는 구조화 응답을 지원하는 모델이 필요해요.", category="unsupported")
         if structured:
             output_format = REPLY_FORMAT
             if fixed_reply is not None:
@@ -139,23 +148,29 @@ class OpenAIProvider:
                 headers={"Authorization": f"Bearer {self.settings.api_key}"},
             )
         except httpx.TimeoutException as error:
-            raise ProviderError("응답 시간이 초과됐어요. 다시 보내 주세요.", 504) from error
+            raise ProviderError("응답 시간이 초과됐어요. 다시 보내 주세요.", 504, category="timeout") from error
         except httpx.RequestError as error:
-            raise ProviderError("OpenAI에 연결하지 못했어요. 네트워크를 확인해 주세요.") from error
+            raise ProviderError("OpenAI에 연결하지 못했어요. 네트워크를 확인해 주세요.", category="network") from error
 
         if response.status_code in (401, 403):
-            raise ProviderError("OpenAI API 키와 프로젝트 권한을 확인해 주세요.")
+            raise ProviderError("OpenAI API 키와 프로젝트 권한을 확인해 주세요.", category="authentication", upstream_status=response.status_code)
         if response.status_code == 429:
-            raise ProviderError("OpenAI 사용 한도에 도달했어요. 잠시 기다리거나 결제 설정을 확인해 주세요.", 429)
+            raise ProviderError("OpenAI 사용 한도에 도달했어요. 잠시 기다리거나 결제 설정을 확인해 주세요.", 429, category="rate_limit", upstream_status=429)
         if structured and rejects_structured_output(response):
-            self.structured_replies = False
-            raise ProviderError("이 모델은 구조화 응답을 지원하지 않아요. 남은 메시지를 다시 보내면 일반 답변으로 이어갈게요.")
+            if fixed_reply is None:
+                self.structured_replies = False
+            raise ProviderError("이 모델은 구조화 응답을 지원하지 않아요. 남은 메시지를 다시 보내면 일반 답변으로 이어갈게요.",
+                                category="unsupported", upstream_status=response.status_code)
         if image and response.status_code in (400, 415, 422):
-            raise ProviderError("OpenAI가 카메라 이미지를 처리하지 못했어요. 이미지 입력을 지원하는 OPENAI_MODEL을 확인해 주세요.")
-        if response.status_code in (400, 404):
-            raise ProviderError("OPENAI_MODEL 설정과 프로젝트의 모델 사용 권한을 확인해 주세요.")
+            raise ProviderError("OpenAI가 카메라 이미지를 처리하지 못했어요. 이미지 입력을 지원하는 OPENAI_MODEL을 확인해 주세요.",
+                                category="unsupported", upstream_status=response.status_code)
+        if response.status_code in (400, 404, 422):
+            raise ProviderError("OPENAI_MODEL 설정과 프로젝트의 모델 사용 권한을 확인해 주세요.",
+                                category="unsupported", upstream_status=response.status_code)
         if not response.is_success:
-            raise ProviderError("OpenAI에서 오류가 발생했어요. 다시 보내 주세요.")
+            category = "timeout" if response.status_code == 408 else "unavailable" if response.status_code >= 500 else "provider_error"
+            raise ProviderError("OpenAI에서 오류가 발생했어요. 다시 보내 주세요.",
+                                category=category, upstream_status=response.status_code)
 
         try:
             data = response.json()
@@ -174,13 +189,17 @@ class OpenAIProvider:
             text = "\n".join(parts).strip()
             refusal = "\n".join(refusals).strip()
         except (AttributeError, KeyError, TypeError, ValueError) as error:
-            raise ProviderError("OpenAI 응답을 읽을 수 없어요. 다시 보내 주세요.") from error
+            raise ProviderError("OpenAI 응답을 읽을 수 없어요. 다시 보내 주세요.", category="parsing",
+                                upstream_status=response.status_code) from error
         if refusal:
             return DialogueReply(refusal)
         try:
             parsed = parse_reply(text, use_emotion=structured)
         except ValueError as error:
-            raise ProviderError("아직 표시할 답변이 없어요. 더 짧게 질문해 보세요.") from error
+            raise ProviderError("아직 표시할 답변이 없어요. 더 짧게 질문해 보세요.", category="parsing",
+                                upstream_status=response.status_code) from error
+        if fixed_reply is not None and not parsed.cue_valid:
+            raise ProviderError("비교용 감정 필드를 읽을 수 없어요.", category="parsing", upstream_status=response.status_code)
         usage = data.get("usage")
         tokens = {}
         if isinstance(usage, dict):

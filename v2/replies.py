@@ -40,6 +40,7 @@ class DialogueReply:
     text: str
     cue: EmotionCue = NEUTRAL_CUE
     usage: dict[str, int] = field(default_factory=dict)
+    cue_valid: bool = field(default=True, compare=False)
 
 
 JSON_FENCE = re.compile(r"^```(?:json\s*|\s*(?=\{))", re.IGNORECASE)
@@ -54,6 +55,7 @@ def parse_reply(output: str, *, use_emotion: bool) -> DialogueReply:
 
     text = output
     cue = NEUTRAL_CUE
+    cue_valid = False
     if output.startswith(("{", "[")) or fence:
         try:
             fields = json.loads(output)
@@ -70,6 +72,7 @@ def parse_reply(output: str, *, use_emotion: bool) -> DialogueReply:
             if use_emotion:
                 try:
                     cue = EmotionCue.model_validate(fields)
+                    cue_valid = True
                 except ValidationError:
                     pass
                 if cue.emotion == "surprise" and cue.duration_ms > MAX_SURPRISE_MS:
@@ -77,4 +80,4 @@ def parse_reply(output: str, *, use_emotion: bool) -> DialogueReply:
 
     if not isinstance(text, str) or not text.strip():
         raise ValueError("No usable response text")
-    return DialogueReply(text.strip(), cue)
+    return DialogueReply(text.strip(), cue, cue_valid=cue_valid)

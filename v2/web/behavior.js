@@ -1,5 +1,6 @@
 import {mountRobotModel} from './robot-model.js';
 import {EmotionController} from './emotion.js';
+import {replayFrames, STEP_MS} from './experiment-replay.js';
 import {ExpressionRenderer} from './expression.js';
 import {MotionController} from './motion.js?v=2.4-b2';
 
@@ -19,6 +20,7 @@ export class BehaviorRenderer {
   #motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
   #displayedMood = '';
   #displayedPose = '';
+  #preview = null;
 
   constructor(robot) {
     this.robot = robot;
@@ -29,6 +31,7 @@ export class BehaviorRenderer {
   }
 
   show(state) {
+    if (state !== 'IDLE') this.endReplay();
     this.robot.dataset.behavior = poses[state];
   }
 
@@ -39,6 +42,7 @@ export class BehaviorRenderer {
   }
 
   setEmotion(request, gesture = null) {
+    this.endReplay();
     const time = performance.now();
     const previous = this.#emotion.read(time);
     const command = this.#emotion.set(request, time);
@@ -51,9 +55,49 @@ export class BehaviorRenderer {
   }
 
   #render = time => {
-    const mood = this.#emotion.read(time);
-    const behavior = this.robot.dataset.behavior;
-    const pose = this.#motion.update(this.#gaze, mood, behavior === 'speak', time);
+    if (this.#preview) {
+      const clip = this.#preview;
+      const index = Math.min(clip.frames.length - 1, Math.max(0, Math.floor((time - clip.started) / STEP_MS)));
+      const {emotion, pose, speaking, mouthScale} = clip.frames[index];
+      this.robot.dataset.replaySpeaking = String(speaking);
+      this.robot.style.setProperty('--replay-mouth', mouthScale);
+      this.#paint(emotion, pose, 'idle', index * STEP_MS, true);
+      if (index === clip.frames.length - 1 && clip.finish) {
+        clip.finish(true);
+        clip.finish = null;
+      }
+    } else {
+      const mood = this.#emotion.read(time);
+      const behavior = this.robot.dataset.behavior;
+      const pose = this.#motion.update(this.#gaze, mood, behavior === 'speak', time);
+      this.#paint(mood, pose, behavior, time, this.#motionPreference.matches);
+    }
+    requestAnimationFrame(this.#render);
+  };
+
+  get replaying() { return this.#preview !== null; }
+
+  replayDecision(decision) {
+    this.endReplay();
+    const frames = replayFrames(decision);
+    this.robot.dataset.replay = '';
+    return new Promise(finish => {
+      this.#preview = {frames, finish, started: performance.now()};
+    });
+  }
+
+  endReplay() {
+    if (!this.#preview) return;
+    this.#preview.finish?.(false);
+    this.#preview = null;
+    this.#emotion = new EmotionController();
+    this.#motion = new MotionController();
+    delete this.robot.dataset.replay;
+    delete this.robot.dataset.replaySpeaking;
+    this.robot.style.removeProperty('--replay-mouth');
+  }
+
+  #paint(mood, pose, behavior, time, reducedMotion) {
     const angles = [pose.yaw.toFixed(2), pose.pitch.toFixed(2)];
     const poseKey = angles.join('|');
     if (poseKey !== this.#displayedPose) {
@@ -61,7 +105,7 @@ export class BehaviorRenderer {
       this.head.style.setProperty('--pose-pitch', `${angles[1]}deg`);
       this.#displayedPose = poseKey;
     }
-    this.expression.show(mood.weights, behavior, time, this.#motionPreference.matches);
+    this.expression.show(mood.weights, behavior, time, reducedMotion);
 
     const intensity = Number(mood.intensity.toFixed(2));
     const emotion = intensity > 0 ? mood.emotion : 'neutral';
@@ -70,6 +114,5 @@ export class BehaviorRenderer {
       this.robot.dispatchEvent(new CustomEvent('emotionchange', {detail: {emotion, intensity}}));
       this.#displayedMood = moodKey;
     }
-    requestAnimationFrame(this.#render);
-  };
+  }
 }

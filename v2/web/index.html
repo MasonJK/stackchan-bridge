@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>StackChan V2.4-B2</title>
+  <title>StackChan V2.4-C</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/styles.css?v=2.4-b2">
+  <link rel="stylesheet" href="/assets/styles.css?v=2.4-c">
 </head>
 <body>
   <header class="top">
-    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2.4-B2</span></h1>
+    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2.4-C</span></h1>
     <div id="model" class="model" aria-live="polite">모델 연결 확인 중</div>
   </header>
   <main class="layout">
@@ -101,6 +101,7 @@
         </div>
         <section class="jev-panel" id="jev-panel" aria-labelledby="jev-title">
           <h2 id="jev-title">JEV 비교</h2>
+          <div id="jev-live-tools">
           <label><input id="jev-enable" type="checkbox" disabled> JEV 사용</label>
           <span id="jev-availability">연결 확인 중</span>
           <p>JEV를 켜면 최근 대화와 얼굴 감지 여부를 OpenRouter에 보냅니다.</p>
@@ -128,8 +129,10 @@
             <button type="button" id="jev-export" class="quiet" disabled>JSON 내보내기</button>
             <span id="jev-log-status">0건</span>
           </div>
+          </div>
           <details id="jev-benchmark">
             <summary>고정 예시 평가</summary>
+            <div id="jev-benchmark-tools">
             <p>예시마다 GPT와 JEV를 한 번씩 호출해요.</p>
             <label for="jev-scenario">예시 <select id="jev-scenario"></select></label>
             <label>재생용 JSON 불러오기 <input id="jev-import" type="file" accept=".json,application/json"></label>
@@ -142,6 +145,67 @@
               <button type="button" id="jev-replay-jev" class="quiet" disabled>JEV 재생</button>
             </div>
             <p id="jev-benchmark-status" role="status"></p>
+            </div>
+            <section class="experiment" id="jev-experiment" aria-labelledby="exp-title">
+              <h2 id="exp-title">불확실성 억제 실험</h2>
+              <div id="exp-developer">
+                <p>저장한 예측을 불러오거나, JEV로 예시별 예측 56건을 수집할 수 있어요.</p>
+                <div class="jev-actions">
+                  <button type="button" id="exp-capture" class="quiet" disabled>JEV 예측 56건 수집</button>
+                  <button type="button" id="exp-prepare" class="quiet" disabled>실험 조건 준비</button>
+                </div>
+                <p id="exp-status" role="status"></p>
+                <label>비교 범위
+                  <select id="exp-scope">
+                    <option value="gesture">동작만 비교</option>
+                    <option value="emotion">감정만 비교</option>
+                    <option value="joint">감정과 동작 비교</option>
+                  </select>
+                </label>
+                <pre id="exp-decisions"></pre>
+                <div class="jev-actions">
+                  <button type="button" class="quiet" data-policy="strict" disabled>Strict 재생</button>
+                  <button type="button" class="quiet" data-policy="soft" disabled>Soft 재생</button>
+                  <button type="button" class="quiet" data-policy="raw" disabled>Raw 재생</button>
+                  <button type="button" id="exp-start" class="quiet" disabled>블라인드 평가 시작</button>
+                </div>
+                <details class="experiment-summary">
+                  <summary>실험 요약</summary>
+                  <pre id="exp-summary"></pre>
+                </details>
+                <div class="jev-actions">
+                  <button type="button" id="exp-json" class="quiet" disabled>실험 JSON</button>
+                  <button type="button" id="exp-csv" class="quiet" disabled>실험 CSV</button>
+                </div>
+              </div>
+              <div id="exp-blind" hidden>
+                <label>평가 예시 <select id="exp-trial"></select></label>
+                <pre class="fixed-dialogue" id="exp-dialogue"></pre>
+                <p id="exp-next" role="status"></p>
+                <div class="jev-actions">
+                  <button type="button" class="quiet" data-condition="A">A 재생</button>
+                  <button type="button" class="quiet" data-condition="B">B 재생</button>
+                  <button type="button" class="quiet" data-condition="C">C 재생</button>
+                </div>
+                <p id="exp-ratings" role="status"></p>
+                <form id="exp-rating-form" hidden>
+                  <p>1점은 낮음, 5점은 높음을 뜻해요.</p>
+                  <label>자연스러움 <select data-rating="naturalness" required></select></label>
+                  <label>생동감 <select data-rating="liveliness" required></select></label>
+                  <label>대화와의 어울림 <select data-rating="appropriateness" required></select></label>
+                  <label>동작이 주의를 끄는 정도 <select data-rating="distraction" required></select></label>
+                  <button type="submit" class="quiet">점수 저장</button>
+                </form>
+                <label>평소에 곁에 두고 싶은 버전
+                  <select id="exp-preference" disabled>
+                    <option value="">선택</option>
+                    <option value="A">A</option><option value="B">B</option><option value="C">C</option>
+                    <option value="none">선호 없음</option>
+                  </select>
+                </label>
+                <button type="button" id="exp-exit" class="quiet">평가 마치기</button>
+              </div>
+            </section>
           </details>
         </section>
       </details>
@@ -213,6 +277,6 @@
       <p class="voice-notice" id="voice-notice" hidden></p>
     </section>
   </main>
-  <script type="module" src="/assets/app.js?v=2.4-b2"></script>
+  <script type="module" src="/assets/app.js?v=2.4-c"></script>
 </body>
 </html>

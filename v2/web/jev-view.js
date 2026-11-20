@@ -66,7 +66,11 @@ function showComparison(panel, {llm, jev, endToEndMs, source}, prefix = '') {
   if (Number.isFinite(endToEndMs)) info.push(`전체 ${endToEndMs}ms`);
   if (Number.isFinite(jev?.reactionProbability)) info.push(`반응 확률 ${strength(jev.reactionProbability)}`);
   if (jev?.error) info.push(problem(jev.error));
-  if (llm?.error) info.push(problem(llm.error));
+  if (llm?.error) {
+    info.push(problem(llm.error));
+    if (llm.category) info.push(llm.category);
+    if (llm.upstreamStatus) info.push(`HTTP ${llm.upstreamStatus}`);
+  }
   if (source === 'llm_fallback') info.push('GPT로 대체');
   if (jev?.adjustments?.length) info.push('실행 제약 적용');
   panel.querySelector('#jev-result').textContent = info.join(' · ');

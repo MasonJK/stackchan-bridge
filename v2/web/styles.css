@@ -173,6 +173,18 @@ h1 { display: flex; align-items: center; gap: 9px; font-size: clamp(1.25rem, 2.5
 #jev-controller { color: #adf3e6; }
 #jev-benchmark[open] > :not(summary) { margin-top: 7px; }
 #jev-scenario-preview { white-space: pre-wrap; }
+#jev-live-tools { display: contents; }
+#jev-benchmark-tools > * + * { margin-top: 7px; }
+.experiment { margin-top: 12px; padding-top: 10px; border-top: 1px solid #354c64; }
+.experiment h2 { margin-bottom: 6px; }
+#exp-developer, #exp-blind { display: grid; gap: 8px; }
+.experiment pre {
+  margin: 0; padding: 8px 10px; border-radius: 6px; background: #142b40; color: #dfedf5;
+  font: inherit; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap;
+}
+#exp-rating-form { margin: 0; display: grid; gap: 6px; border-color: #526b82; }
+.experiment-summary pre { max-height: 320px; overflow: auto; }
+.blind-experiment .emotion-controls, .blind-experiment #jev-live-tools, .blind-experiment #jev-benchmark-tools { display: none; }
 
 [data-behavior="idle"] .head { animation: drift 12s ease-in-out infinite; }
 [data-behavior="listen"] { --accent: #8fe7ff; }
@@ -193,6 +205,13 @@ h1 { display: flex; align-items: center; gap: 9px; font-size: clamp(1.25rem, 2.5
 @keyframes ponder { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(6deg) translateY(-3px); } }
 @keyframes talk-head { 0%, 100% { transform: rotateZ(-1deg); } 50% { transform: rotateZ(2deg); } }
 @keyframes talk-mouth { from { transform: scaleY(.35) scaleX(.82); } to { transform: scaleY(1) scaleX(1.06); } }
+.stage[data-replay] .head { animation: none; transform: none; transition: none; }
+.stage[data-replay] .mouth, .stage[data-replay] .talk { transition: none; }
+.stage[data-replay-speaking="true"] .mouth { opacity: 0; }
+.stage[data-replay-speaking="true"] .talk {
+  opacity: 1; animation: none; transform-box: fill-box; transform-origin: center;
+  transform: scaleY(var(--replay-mouth, 1));
+}
 
 .chat { display: flex; flex-direction: column; overflow: hidden; background: #fff; border: 1px solid #d9e3e8; }
 .chat-top { display: flex; justify-content: space-between; align-items: center; padding: 15px 17px; border-bottom: 1px solid #e4ecef; }

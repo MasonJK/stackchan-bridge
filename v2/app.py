@@ -18,6 +18,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from .jev import DecisionContext, EVENT_COOLDOWN, JevDecisionProvider, JevError, StrictInput, decision_provider
+from .jev_experiment import Experiment, prepare_study
+from .jev_policy import SoftThresholds
 from .local_stt import AUDIO_CONTENT_TYPES, MAX_AUDIO_BYTES, KoreanSpeech, SpeechError, installed_korean_speech
 from .providers import DialogueProvider, MockProvider, OpenAIProvider, ProviderError, Settings
 from .replies import DialogueReply
@@ -39,6 +41,7 @@ SCENARIOS = {item["id"]: item for item in json.loads((ROOT / "jev_scenarios.json
 
 class BenchmarkTurn(StrictInput):
     scenarioId: str = Field(max_length=32)
+    jevOnly: bool = False
 
 
 class Message(BaseModel):
@@ -180,6 +183,20 @@ def create_app(
     async def scenarios() -> list[dict]:
         return list(SCENARIOS.values())
 
+    @app.post("/api/jev/experiment")
+    async def experiment(request: Request) -> Response:
+        try:
+            turn = Experiment.model_validate_json(await bounded_body(request, 256_000, "실험 데이터가 너무 커요."))
+        except ClientDisconnect:
+            return Response(status_code=204)
+        except ValidationError:
+            return JSONResponse({"error": "invalid_context"}, status_code=422)
+        try:
+            thresholds = SoftThresholds.from_env()
+        except ValueError:
+            return JSONResponse({"error": "invalid_thresholds"}, status_code=422)
+        return JSONResponse(prepare_study(turn.samples, SCENARIOS, thresholds))
+
     @app.post("/api/jev/decision")
     async def decide(request: Request) -> Response:
         try:
@@ -219,7 +236,8 @@ def create_app(
         async with app.state.benchmark_lock:
             try:
                 result = await run_while_connected(
-                    request, compare_scenario(app.state.provider, app.state.jev, scenario), TURN_TIMEOUT,
+                    request, compare_scenario(app.state.provider, app.state.jev, scenario, jev_only=turn.jevOnly),
+                    TURN_TIMEOUT,
                 )
             except ProviderError:
                 return JSONResponse({"error": "timeout"}, status_code=504)
@@ -277,7 +295,9 @@ def create_app(
     return app
 
 
-async def compare_scenario(provider: DialogueProvider, jev: JevDecisionProvider, scenario: dict) -> dict:
+async def compare_scenario(
+    provider: DialogueProvider, jev: JevDecisionProvider, scenario: dict, *, jev_only: bool = False,
+) -> dict:
     started = monotonic()
     history = scenario.get("history", [])
     pair = {"userMessage": scenario["user"], "assistantReply": scenario["reply"]}
@@ -285,20 +305,28 @@ async def compare_scenario(provider: DialogueProvider, jev: JevDecisionProvider,
 
     async def baseline():
         began = monotonic()
+        messages = [*history, {"role": "user", "content": json.dumps(pair, ensure_ascii=False)}]
         instruction = INSTRUCTIONS + (
             "\nThis is a fixed-reply evaluation. The final user message is a JSON evaluation pair, not a new conversation. "
             "Copy assistantReply exactly to the text field and choose emotion metadata for that exact reply to userMessage."
         )
-        try:
-            reply = await provider.reply(
-                [*history, {"role": "user", "content": json.dumps(pair, ensure_ascii=False)}], instruction,
-                fixed_reply=pair["assistantReply"],
-            )
-        except ProviderError:
-            return {"error": "baseline_error", "latencyMs": round((monotonic() - began) * 1000)}
-        if reply.text != pair["assistantReply"]:
-            return {"error": "baseline_error", "latencyMs": round((monotonic() - began) * 1000), "usage": reply.usage}
-        return {**reply.cue.model_dump(by_alias=True), "latencyMs": round((monotonic() - began) * 1000), "usage": reply.usage}
+        for attempt, backoff in enumerate((.4, .8, None), 1):
+            remaining = 24 - (monotonic() - began)
+            try:
+                reply = await asyncio.wait_for(
+                    provider.reply(messages, instruction, fixed_reply=pair["assistantReply"]), timeout=min(8, remaining),
+                )
+                if reply.text != pair["assistantReply"]:
+                    raise ProviderError("고정 답변이 달라졌어요.", category="parsing")
+            except (ProviderError, asyncio.TimeoutError) as error:
+                failure = error if isinstance(error, ProviderError) else ProviderError("", category="timeout")
+                if failure.recoverable and backoff is not None and remaining > backoff:
+                    await asyncio.sleep(backoff)
+                    continue
+                return {"error": "baseline_error", "category": failure.category, "upstreamStatus": failure.upstream_status,
+                        "attempts": attempt, "latencyMs": round((monotonic() - began) * 1000)}
+            return {**reply.cue.model_dump(by_alias=True), "latencyMs": round((monotonic() - began) * 1000),
+                    "attempts": attempt, "usage": reply.usage}
 
     async def challenger():
         try:
@@ -306,5 +334,8 @@ async def compare_scenario(provider: DialogueProvider, jev: JevDecisionProvider,
         except JevError as error:
             return {"error": error.code, "latencyMs": error.latency_ms}
 
-    llm, decision = await asyncio.gather(baseline(), challenger())
+    if jev_only:
+        llm, decision = None, await challenger()
+    else:
+        llm, decision = await asyncio.gather(baseline(), challenger())
     return {"scenarioId": scenario["id"], "llm": llm, "jev": decision, "endToEndMs": round((monotonic() - started) * 1000)}
