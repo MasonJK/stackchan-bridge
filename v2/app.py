@@ -146,7 +146,10 @@ def create_app(
             "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
         )
         response.headers["X-Content-Type-Options"] = "nosniff"
-        if request.url.path.startswith("/api/"):
+        path = request.url.path
+        # Reload the simulator's own modules after a checkout changes.
+        ui_asset = path.startswith("/assets/") and not path.startswith("/assets/vendor/")
+        if path == "/" or path.startswith("/api/") or ui_asset:
             response.headers["Cache-Control"] = "no-store"
         return response
 

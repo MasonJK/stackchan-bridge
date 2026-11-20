@@ -1,7 +1,7 @@
 import {BehaviorRenderer} from './behavior.js';
 import {attachCameraControls} from './camera-view.js';
-import {Conversation} from './conversation.js';
-import {attachEmotionControls} from './emotion-view.js';
+import {Conversation} from './conversation.js?v=2.4-b1.1';
+import {attachEmotionControls} from './emotion-view.js?v=2.4-b1.1';
 import {Interaction} from './interaction.js';
 import {LocalKoreanSpeech} from './local-korean-speech.js';
 import {RecognitionOptions} from './recognition-options.js';
@@ -166,10 +166,12 @@ async function submit(text, voiceOperation = null) {
       activity.textContent = '사진과 함께 답변을 만드는 중';
     }
     operation.signal.throwIfAborted();
-    const reply = await conversation.send(content, operation.signal, image);
+    const result = await conversation.send(content, operation.signal, image);
     if (!interaction.isCurrent(operation)) return;
     pendingDraft = null;
-    emotionControls.applyReply(reply);
+    // An older conversation module may still return the reply as a string.
+    const reply = typeof result === 'string' ? {text: result} : result;
+    emotionControls?.applyReply(reply);
     if (tts.checked && speech.canSpeak) {
       await play(reply.text, operation, voicePicker.forReply(reply.text));
     }

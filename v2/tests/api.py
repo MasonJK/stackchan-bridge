@@ -49,9 +49,13 @@ def test_mock_context_is_supplied_each_turn_and_reset_by_the_client():
         page = client.get("/")
         assert page.status_code == 200
         assert "StackChan V2" in page.text
+        assert page.headers["cache-control"] == "no-store"
         assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
         assert "connect-src 'self'" in page.headers["content-security-policy"]
-        assert client.get("/assets/app.js").status_code == 200
+        for module in ("app.js", "conversation.js", "emotion-view.js"):
+            asset = client.get(f"/assets/{module}?v=2.4-b1.1")
+            assert asset.status_code == 200
+            assert asset.headers["cache-control"] == "no-store"
         config = client.get("/api/config")
         assert config.json() == {"model": DEFAULT_MODEL, "mode": "mock"}
         assert config.headers["cache-control"] == "no-store"
