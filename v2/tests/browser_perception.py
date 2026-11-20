@@ -293,5 +293,10 @@ def test_gaze_turns_the_3d_head_while_the_base_stays_fixed(page):
     move_face(.5, .92, "view.screen.y > neutral.screen.y + 5")
 
     page.locator("#camera-stop").click()
-    page.wait_for_function(f"neutral => Math.abs(({pose})().screen.y - neutral.screen.y) < .5", arg=neutral)
-    assert page.evaluate(pose)["screen"] == pytest.approx(neutral["screen"], abs=0.5)
+    # Clicking the controls can scroll the page. Measure recentering relative to the base.
+    page.wait_for_function(f"""neutral => {{
+      const view = ({pose})();
+      return ['x', 'y'].every(axis => Math.abs(
+        (view.screen[axis] - view.base[axis]) - (neutral.screen[axis] - neutral.base[axis])
+      ) < .5);
+    }}""", arg=neutral)
