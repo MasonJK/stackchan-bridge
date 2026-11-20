@@ -7,7 +7,7 @@ from typing import Protocol
 
 import httpx
 
-from .replies import DialogueReply, EmotionCue, REPLY_FORMAT, parse_reply
+from .replies import DialogueReply, EmotionCue, REPLY_FORMAT, REPLY_PROPERTIES, parse_reply
 
 DEFAULT_MODEL = "gpt-6-luna"
 RESPONSES_URL = "https://api.openai.com/v1/responses"
@@ -46,14 +46,22 @@ class ProviderError(Exception):
 
 
 class DialogueProvider(Protocol):
-    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> DialogueReply:
+    async def reply(
+        self, messages: list[dict[str, str]], instructions: str, *,
+        image: str | None = None, fixed_reply: str | None = None,
+    ) -> DialogueReply:
         ...
 
 
 class MockProvider:
-    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> DialogueReply:
+    async def reply(
+        self, messages: list[dict[str, str]], instructions: str, *,
+        image: str | None = None, fixed_reply: str | None = None,
+    ) -> DialogueReply:
         await asyncio.sleep(0.35)
-        if image:
+        if fixed_reply is not None:
+            text = fixed_reply
+        elif image:
             text = "카메라 이미지 한 장이 도착했어요. 지금은 이미지 연결을 확인하는 모의 모드예요."
         else:
             current = messages[-1]["content"][:100]
@@ -90,7 +98,10 @@ class OpenAIProvider:
         self.client = client
         self.structured_replies = settings.structured_replies
 
-    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> DialogueReply:
+    async def reply(
+        self, messages: list[dict[str, str]], instructions: str, *,
+        image: str | None = None, fixed_reply: str | None = None,
+    ) -> DialogueReply:
         if not self.settings.api_key:
             raise ProviderError("서버에서 OPENAI_API_KEY를 설정하거나 모의 모드로 실행해 주세요.", 503)
 
@@ -114,8 +125,14 @@ class OpenAIProvider:
         if any(model == family or model.startswith(family + "-") for family in LOW_EFFORT_FAMILIES):
             payload["reasoning"] = {"effort": "low"}
         structured = self.structured_replies
+        if fixed_reply is not None and not structured:
+            raise ProviderError("고정 답변 비교에는 구조화 응답을 지원하는 모델이 필요해요.")
         if structured:
-            payload["text"] = {"format": REPLY_FORMAT}
+            output_format = REPLY_FORMAT
+            if fixed_reply is not None:
+                properties = {**REPLY_PROPERTIES, "text": {"type": "string", "enum": [fixed_reply]}}
+                output_format = {**REPLY_FORMAT, "schema": {**REPLY_FORMAT["schema"], "properties": properties}}
+            payload["text"] = {"format": output_format}
         try:
             response = await self.client.post(
                 RESPONSES_URL, json=payload,
@@ -161,6 +178,14 @@ class OpenAIProvider:
         if refusal:
             return DialogueReply(refusal)
         try:
-            return parse_reply(text, use_emotion=structured)
+            parsed = parse_reply(text, use_emotion=structured)
         except ValueError as error:
             raise ProviderError("아직 표시할 답변이 없어요. 더 짧게 질문해 보세요.") from error
+        usage = data.get("usage")
+        tokens = {}
+        if isinstance(usage, dict):
+            for name in ("input_tokens", "output_tokens"):
+                value = usage.get(name)
+                if type(value) is int and value >= 0:
+                    tokens[name] = value
+        return DialogueReply(parsed.text, parsed.cue, tokens)

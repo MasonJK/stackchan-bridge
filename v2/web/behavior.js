@@ -1,7 +1,7 @@
 import {mountRobotModel} from './robot-model.js';
 import {EmotionController} from './emotion.js';
 import {ExpressionRenderer} from './expression.js';
-import {MotionController} from './motion.js';
+import {MotionController} from './motion.js?v=2.4-b2';
 
 const poses = {
   IDLE: 'idle',
@@ -38,11 +38,16 @@ export class BehaviorRenderer {
     this.robot.style.setProperty('--gaze-pitch', `${pitch.toFixed(2)}deg`);
   }
 
-  setEmotion(request) {
+  setEmotion(request, gesture = null) {
     const time = performance.now();
     const previous = this.#emotion.read(time);
     const command = this.#emotion.set(request, time);
-    this.#motion.trigger(command, time, previous.sustain);
+    this.#motion.trigger(command, time, previous.sustain, gesture);
+  }
+
+  stopGesture() {
+    const time = performance.now();
+    this.#motion.trigger({emotion: 'neutral', intensity: 0}, time, this.#emotion.read(time).sustain);
   }
 
   #render = time => {

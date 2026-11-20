@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>StackChan V2.4-B1.1</title>
+  <title>StackChan V2.4-B2</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/assets/styles.css?v=2.4-b2">
 </head>
 <body>
   <header class="top">
-    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2.4-B1.1</span></h1>
+    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2.4-B2</span></h1>
     <div id="model" class="model" aria-live="polite">모델 연결 확인 중</div>
   </header>
   <main class="layout">
@@ -99,6 +99,51 @@
             <button class="quiet" id="emotion-neutral" type="button">중립으로</button>
           </div>
         </div>
+        <section class="jev-panel" id="jev-panel" aria-labelledby="jev-title">
+          <h2 id="jev-title">JEV 비교</h2>
+          <label><input id="jev-enable" type="checkbox" disabled> JEV 사용</label>
+          <span id="jev-availability">연결 확인 중</span>
+          <p>JEV를 켜면 최근 대화와 얼굴 감지 여부를 OpenRouter에 보냅니다.</p>
+          <label for="jev-mode">실행 모드
+            <select id="jev-mode" disabled>
+              <option value="shadow">Shadow · 예측 비교</option>
+              <option value="active">Active · 표정과 동작 적용</option>
+            </select>
+          </label>
+          <label><input id="jev-events" type="checkbox" disabled> Shadow에서 대기 이벤트 비교</label>
+          <p>현재 제어 <strong id="jev-controller">GPT</strong></p>
+          <table class="jev-table" aria-label="GPT와 JEV 예측 비교">
+            <thead><tr><th scope="col">예측</th><th scope="col">GPT</th><th scope="col">JEV</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">감정</th><td data-jev-field="llm-emotion">—</td><td data-jev-field="jev-emotion">—</td></tr>
+              <tr><th scope="row">강도<br><small>감정 / 동작</small></th><td data-jev-field="llm-intensity">—</td><td data-jev-field="jev-intensity">—</td></tr>
+              <tr><th scope="row">동작</th><td data-jev-field="llm-behavior">—</td><td data-jev-field="jev-behavior">—</td></tr>
+              <tr><th scope="row">신뢰도</th><td>—</td><td data-jev-field="jev-confidence">—</td></tr>
+              <tr><th scope="row">선택 확률</th><td>—</td><td data-jev-field="jev-probability">—</td></tr>
+            </tbody>
+          </table>
+          <p id="jev-result" role="status"></p>
+          <label><input id="jev-record" type="checkbox"> 비교 결과를 이 탭에 기록</label>
+          <div class="jev-actions">
+            <button type="button" id="jev-export" class="quiet" disabled>JSON 내보내기</button>
+            <span id="jev-log-status">0건</span>
+          </div>
+          <details id="jev-benchmark">
+            <summary>고정 예시 평가</summary>
+            <p>예시마다 GPT와 JEV를 한 번씩 호출해요.</p>
+            <label for="jev-scenario">예시 <select id="jev-scenario"></select></label>
+            <label>재생용 JSON 불러오기 <input id="jev-import" type="file" accept=".json,application/json"></label>
+            <p id="jev-scenario-preview"></p>
+            <div class="jev-actions">
+              <button type="button" id="jev-bench-one" class="quiet" disabled>선택 예시 비교</button>
+              <button type="button" id="jev-bench-all" class="quiet" disabled>56건 비교</button>
+              <button type="button" id="jev-bench-stop" class="quiet" disabled>비교 중지</button>
+              <button type="button" id="jev-replay-llm" class="quiet" disabled>GPT 재생</button>
+              <button type="button" id="jev-replay-jev" class="quiet" disabled>JEV 재생</button>
+            </div>
+            <p id="jev-benchmark-status" role="status"></p>
+          </details>
+        </section>
       </details>
     </section>
 
@@ -168,6 +213,6 @@
       <p class="voice-notice" id="voice-notice" hidden></p>
     </section>
   </main>
-  <script type="module" src="/assets/app.js?v=2.4-b1.1"></script>
+  <script type="module" src="/assets/app.js?v=2.4-b2"></script>
 </body>
 </html>

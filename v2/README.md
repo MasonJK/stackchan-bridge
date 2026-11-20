@@ -1,4 +1,4 @@
-# StackChan V2.4-B1.1
+# StackChan V2.4-B2
 
 텍스트와 목소리로 대화하는 브라우저용 StackChan 시뮬레이터예요. V2는 로컬 주소 `127.0.0.1:8766`에서 실행되며, 응답을 생성할 때 머리를 기울이고 브라우저가 음성을 재생할 때 입을 움직여요.
 
@@ -124,6 +124,26 @@ StackChan은 OpenAI에 한 번 요청해서 답변과 그 답변에 어울리는
 
 감정 동작은 브라우저 안에서 처리돼요. Windows나 Chrome에서 동작 줄이기를 사용하면 감정 표정은 표시되고 고개 움직임과 깜빡임은 줄이기 설정을 따릅니다.
 
+## JEV로 감정과 동작 비교하기
+
+실제 JEV를 쓰려면 `v2/.env`에 `OPENROUTER_API_KEY`를 추가하고 OpenAI 모드에서 V2를 다시 시작하세요. **감정 테스트 → JEV 사용**을 켜면 **Shadow**부터 시작해요. 모의 모드에서는 키 없이 두 모델의 고정 응답으로 화면과 조작을 확인할 수 있어요. [JEV 1.14](https://openrouter.ai/typesafe/jev-1.14)
+
+| 모드 | 답변할 때 실행되는 동작 |
+| --- | --- |
+| GPT | 기본값이에요. GPT-6 Luna의 답변과 감정을 사용해요. |
+| Shadow | GPT가 계속 제어하고, JEV의 감정과 동작 예측은 표에 표시돼요. |
+| Active | JEV의 표정과 동작을 적용해요. 실패하거나 시간이 초과되면 GPT로 이어져요. |
+
+**답변에 맞춰 자동으로 감정 표현**을 끄면 자동 동작 적용이 중지되며, 비교와 수동 조작은 계속 사용할 수 있어요. Shadow의 **대기 이벤트 비교**를 켜면 얼굴 감지·이탈, 대화 종료, 60초 대기에서 반응 확률을 비교해요. 이벤트 요청 사이에는 최소 15초 간격이 있고 대화가 진행 중인 이벤트는 건너뛰어요.
+
+JEV를 켠 대화에서 OpenRouter는 최근 최대 네 메시지, 현재 입력과 답변, 직전 표정과 동작, 얼굴 감지 여부를 받아요. 웹캠 영상과 음성은 전달 대상에서 제외돼요. 대기 이벤트는 텍스트 없이 감지 상태만 비교해요. Shadow는 대화나 재생을 기다리게 하지 않아요. Active는 답변을 받은 뒤 JEV를 최대 약 4초 기다려요.
+
+### 고정 예시 평가
+
+**고정 예시 평가**에서 예시 하나를 비교하거나 56건을 순서대로 실행하세요. 같은 입력과 고정 답변을 기준으로 예시당 GPT와 JEV를 한 번씩 호출해요. 각 결과는 비교 표에 표시되고 **GPT 재생** 또는 **JEV 재생**을 누르면 추가 API 요청 없이 표정과 몸짓을 확인할 수 있어요.
+
+**비교 결과를 이 탭에 기록**을 켜면 예측, 적용 후보, 신뢰도·확률, 지연 시간, API가 보고한 토큰 사용량, 오류를 메모리에 기록해요. JSON 내보내기는 원문 대화, 사진, API 키를 포함하지 않아요. **재생용 JSON 불러오기**는 내보낸 고정 예시 결과를 다시 재생할 때 사용해요. JEV 요청 시간과 전체 비교 시간을 따로 기록해요.
+
 ## 구조와 데이터 처리
 
 | 구성 | 역할 |
@@ -138,6 +158,7 @@ StackChan은 OpenAI에 한 번 요청해서 답변과 그 답변에 어울리는
 | `web/perception.js`, `web/gaze.js` | 정규화된 얼굴 위치, 대상 선택, 시선 각도와 보간 |
 | `web/vision.js` | 한 번 또는 메시지마다 사진 첨부, 현재 프레임을 JPEG로 압축 |
 | `web/emotion.js`, `web/emotion-view.js` | 감정 강도와 전환·유지·복귀 시간, 수동 패널 |
+| `jev.py`, `web/jev-view.js`, `web/jev-benchmark.js` | JEV 요청과 검증, 실행 모드, 고정 예시 평가와 재생 |
 | `web/expression.js`, `web/motion.js` | 표정 보간과 깜빡임, 감정 몸짓과 시선의 합성 |
 | `web/behavior.js`, `web/robot-model.js`, `web/styles.css` | 감정과 대화 상태를 적용하는 3D 모형과 발화 애니메이션 |
 | `web/app.js` | 사용자 입력과 위 모듈 연결 |
@@ -162,5 +183,5 @@ V2가 8766 포트를 사용 중이면 서버를 종료한 뒤 실행하세요. �
 ```powershell
 .\v2\.venv\Scripts\python.exe -m pip install pytest "playwright>=1.62,<2"
 .\v2\.venv\Scripts\python.exe -m playwright install --no-shell chromium
-.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py
+.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/jev_api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py v2/tests/browser_jev.py
 ```

@@ -53,11 +53,11 @@ def test_mock_context_is_supplied_each_turn_and_reset_by_the_client():
         assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
         assert "connect-src 'self'" in page.headers["content-security-policy"]
         for module in ("app.js", "conversation.js", "emotion-view.js"):
-            asset = client.get(f"/assets/{module}?v=2.4-b1.1")
+            asset = client.get(f"/assets/{module}?v=2.4-b2")
             assert asset.status_code == 200
             assert asset.headers["cache-control"] == "no-store"
         config = client.get("/api/config")
-        assert config.json() == {"model": DEFAULT_MODEL, "mode": "mock"}
+        assert config.json() == {"model": DEFAULT_MODEL, "mode": "mock", "jev": "mock"}
         assert config.headers["cache-control"] == "no-store"
 
         first = client.post("/api/reply", json={"messages": [FIRST]})

@@ -2,7 +2,7 @@ import {Camera} from './camera.js';
 import {Gaze} from './gaze.js';
 import {FaceTracker} from './perception.js';
 
-export function attachCameraControls(renderer, onCameraActive) {
+export function attachCameraControls(renderer, onCameraActive, onFaceChange = () => {}) {
   const start = document.getElementById('camera-start');
   const stop = document.getElementById('camera-stop');
   const preview = document.getElementById('camera-preview');
@@ -29,10 +29,12 @@ export function attachCameraControls(renderer, onCameraActive) {
       if (visible !== observation.visible) {
         visible = observation.visible;
         status.textContent = visible ? '카메라 켜짐 · 얼굴 추적 중' : '카메라 켜짐 · 얼굴을 찾는 중';
+        onFaceChange(visible);
       }
     },
     onClear() {
       faces.clear();
+      if (visible) onFaceChange(false);
       visible = false;
       renderer.look(gaze.clear());
     },

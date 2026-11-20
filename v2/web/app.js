@@ -1,8 +1,10 @@
-import {BehaviorRenderer} from './behavior.js';
-import {attachCameraControls} from './camera-view.js';
-import {Conversation} from './conversation.js?v=2.4-b1.1';
-import {attachEmotionControls} from './emotion-view.js?v=2.4-b1.1';
+import {BehaviorRenderer} from './behavior.js?v=2.4-b2';
+import {attachCameraControls} from './camera-view.js?v=2.4-b2';
+import {Conversation} from './conversation.js?v=2.4-b2';
+import {attachEmotionControls} from './emotion-view.js?v=2.4-b2';
 import {Interaction} from './interaction.js';
+import {attachBenchmark} from './jev-benchmark.js';
+import {attachJevControls} from './jev-view.js';
 import {LocalKoreanSpeech} from './local-korean-speech.js';
 import {RecognitionOptions} from './recognition-options.js';
 import {BrowserSpeech} from './speech.js';
@@ -21,11 +23,14 @@ const announcer = byId('announcer');
 const errorBox = byId('error');
 const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
-const emotionControls = attachEmotionControls(byId('emotion-playground'), renderer);
+const emotionControls = attachEmotionControls(byId('emotion-playground'), renderer, () => jev.manual());
+const benchmark = attachBenchmark(byId('jev-panel'), renderer, () => interaction.busy,
+  (kind, behavior) => jev.replayed(kind, behavior), result => jev.showBenchmark(result));
+const jev = attachJevControls(byId('jev-panel'), renderer, emotionControls, () => interaction.busy, benchmark.record);
 const vision = new VisionInput(
   byId('camera-video'), byId('vision-ask'), byId('vision-auto'), byId('vision-status'), byId('send'),
 );
-attachCameraControls(renderer, active => vision.setCameraActive(active));
+attachCameraControls(renderer, active => vision.setCameraActive(active), visible => jev.face(visible));
 const speech = new BrowserSpeech();
 const koreanSpeech = new LocalKoreanSpeech();
 const recognitionOptions = new RecognitionOptions(
@@ -53,6 +58,8 @@ const interaction = new Interaction((state, error) => {
   byId('state').textContent = state;
   activity.textContent = activities[state];
   renderer.show(state);
+  jev.state(state);
+  if (state === 'GENERATING' || state === 'LISTENING') benchmark.close();
   errorBox.textContent = error;
   errorBox.hidden = !error;
   updateControls();
@@ -123,6 +130,7 @@ function interrupt(keepDraft = true) {
   microphone = null;
   playback = null;
   pendingDraft = null;
+  jev.stop();
   interaction.interrupt();
   if (keepDraft && capture) input.value = capture.draft;
   if (keepDraft && draft) restoreDraft(draft);
@@ -153,6 +161,8 @@ async function submit(text, voiceOperation = null) {
   const operation = voiceOperation ?? interaction.begin('GENERATING');
   if (!operation) return;
   if (voiceOperation) interaction.move(operation, 'GENERATING');
+  const started = performance.now();
+  const history = conversation.recentHistory?.() ?? [];
 
   const draft = {text: content};
   pendingDraft = draft;
@@ -171,11 +181,16 @@ async function submit(text, voiceOperation = null) {
     pendingDraft = null;
     // An older conversation module may still return the reply as a string.
     const reply = typeof result === 'string' ? {text: result} : result;
-    emotionControls?.applyReply(reply);
+    const decision = jev.reply(reply, {
+      history, userMessage: content.slice(0, 1200), assistantReply: reply.text.slice(0, 1200),
+    }, operation.signal, started);
+    if (decision) await decision;
+    if (!interaction.isCurrent(operation)) return;
     if (tts.checked && speech.canSpeak) {
       await play(reply.text, operation, voicePicker.forReply(reply.text));
     }
     interaction.finish(operation);
+    jev.finished();
   } catch (error) {
     if (!interaction.isCurrent(operation)) return;
     if (pendingDraft === draft) restoreDraft(draft);
@@ -303,7 +318,11 @@ voicePreview.addEventListener('click', async () => {
     interaction.fail(operation, error.message || '음성을 미리 듣지 못했어요.');
   }
 });
-window.addEventListener('pagehide', () => interrupt(false));
+window.addEventListener('pagehide', () => {
+  interrupt(false);
+  jev.close();
+  benchmark.close();
+});
 
 if (!speech.canSpeak) {
   tts.checked = false;
@@ -319,8 +338,10 @@ async function showModel() {
   try {
     const response = await fetch('/api/config');
     if (!response.ok) throw new Error('Config unavailable');
-    const {mode, model} = await response.json();
+    const {mode, model, jev: availability} = await response.json();
     vision.setMode(mode);
+    jev.setAvailability(availability);
+    benchmark.update();
     if (mode === 'mock') indicator.textContent = '모의 모델';
     else if (mode === 'missing_key') indicator.textContent = `${model} · API 키 필요`;
     else indicator.textContent = model;
