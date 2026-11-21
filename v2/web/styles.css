@@ -237,6 +237,13 @@ h2 { font-size: 1.05rem; }
 .bubble { background: #edf4f6; border-radius: 13px; padding: 10px 12px; line-height: 1.52; font-size: .94rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .user .bubble { background: #d9f0ea; }
 .error { color: #842920; background: #fff0ec; border: 1px solid #f2d5cc; padding: 8px 11px; margin: 0 16px 10px; border-radius: 9px; font-size: .86rem; }
+.openai-diagnostics { margin: 0 16px 10px; font-size: .82rem; color: #466173; }
+.openai-diagnostics summary { cursor: pointer; width: fit-content; }
+.openai-diagnostics > :not(summary) { margin-top: 6px; }
+.openai-diagnostics pre {
+  margin-bottom: 0; padding: 8px; max-height: 12em; overflow: auto;
+  background: #edf3f5; border-radius: 7px; font-size: .75rem; white-space: pre-wrap; overflow-wrap: anywhere;
+}
 form { margin: 0 16px; border: 1px solid #ccdce2; border-radius: 14px; padding: 8px; }
 textarea { display: block; width: 100%; min-height: 58px; max-height: 180px; resize: vertical; border: 0; padding: 7px; color: inherit; background: transparent; line-height: 1.45; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; align-items: center; }

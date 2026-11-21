@@ -1,11 +1,12 @@
 import {BehaviorRenderer} from './behavior.js?v=2.4-c';
 import {attachCameraControls} from './camera-view.js?v=2.4-b2';
-import {Conversation} from './conversation.js?v=2.4-b2';
+import {Conversation} from './conversation.js?v=2.4-c.1';
 import {attachEmotionControls} from './emotion-view.js?v=2.4-b2';
 import {Interaction} from './interaction.js';
 import {attachBenchmark} from './jev-benchmark.js';
 import {attachJevControls} from './jev-view.js';
 import {LocalKoreanSpeech} from './local-korean-speech.js';
+import {attachOpenAIDiagnostics} from './openai-diagnostics.js';
 import {RecognitionOptions} from './recognition-options.js';
 import {BrowserSpeech} from './speech.js';
 import {VisionInput} from './vision.js';
@@ -21,6 +22,7 @@ const messages = byId('messages');
 const welcome = byId('welcome');
 const announcer = byId('announcer');
 const errorBox = byId('error');
+const openaiDiagnostics = attachOpenAIDiagnostics(byId('openai-diagnostics'));
 const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
 const emotionControls = attachEmotionControls(byId('emotion-playground'), renderer, () => jev.manual());
@@ -195,6 +197,7 @@ async function submit(text, voiceOperation = null) {
   } catch (error) {
     if (!interaction.isCurrent(operation)) return;
     if (pendingDraft === draft) restoreDraft(draft);
+    openaiDiagnostics.show(error.diagnostic);
     interaction.fail(operation, error.message || '대화를 계속할 수 없어요. 다시 시도해 주세요.');
   } finally {
     if (pendingDraft === draft) pendingDraft = null;
@@ -321,6 +324,7 @@ voicePreview.addEventListener('click', async () => {
 });
 window.addEventListener('pagehide', () => {
   interrupt(false);
+  openaiDiagnostics.close();
   jev.close();
   benchmark.close();
 });

@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>StackChan V2.4-C</title>
+  <title>StackChan V2.4-C.1</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/styles.css?v=2.4-c">
+  <link rel="stylesheet" href="/assets/styles.css?v=2.4-c.1">
 </head>
 <body>
   <header class="top">
-    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2.4-C</span></h1>
+    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2.4-C.1</span></h1>
     <div id="model" class="model" aria-live="polite">모델 연결 확인 중</div>
   </header>
   <main class="layout">
@@ -224,6 +224,12 @@
       </div>
       <div id="announcer" class="sr-only" aria-live="polite"></div>
       <div id="error" class="error" role="alert" hidden></div>
+      <details id="openai-diagnostics" class="openai-diagnostics">
+        <summary>OpenAI 진단</summary>
+        <p id="openai-diagnostic-status" role="status"></p>
+        <button id="openai-probe" class="quiet" type="button" disabled>텍스트 요청 1회</button>
+        <pre id="openai-diagnostic-details" hidden></pre>
+      </details>
       <form id="composer">
         <label class="sr-only" for="input">메시지</label>
         <textarea id="input" rows="2" maxlength="4000" placeholder="스택찬에게 메시지 보내기" autocomplete="off"></textarea>
@@ -277,6 +283,6 @@
       <p class="voice-notice" id="voice-notice" hidden></p>
     </section>
   </main>
-  <script type="module" src="/assets/app.js?v=2.4-c"></script>
+  <script type="module" src="/assets/app.js?v=2.4-c.1"></script>
 </body>
 </html>

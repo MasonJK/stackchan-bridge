@@ -90,7 +90,7 @@ def test_fixed_pilot_and_failure_rows_without_model_calls():
     assert sum(row.get("error") == "missing" for row in error["rows"]) == 55
 
 
-def test_jev_only_benchmark_and_sanitized_retry_counts():
+def test_jev_only_benchmark_and_sanitized_single_provider_attempt():
     class Gpt:
         def __init__(self, category):
             self.category = category
@@ -116,7 +116,8 @@ def test_jev_only_benchmark_and_sanitized_retry_counts():
         only = await compare_scenario(gpt, jev, case, jev_only=True)
         assert only["llm"] is None and gpt.calls == 0 and jev.calls == 1
         paired = await compare_scenario(gpt, jev, case)
-        assert paired["llm"]["attempts"] == 2 and jev.calls == 2
+        assert paired["llm"]["attempts"] == 1 and jev.calls == 2
+        assert paired["llm"]["category"] == "rate_limit" and gpt.calls == 1
         failure = await compare_scenario(Gpt("unsupported"), jev, case)
         assert failure["llm"]["category"] == "unsupported"
         assert failure["llm"]["upstreamStatus"] == 400 and failure["llm"]["attempts"] == 1

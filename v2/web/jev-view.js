@@ -8,9 +8,12 @@ const names = {
   none: '동작 없음', nod: '끄덕이기', head_tilt: '고개 기울이기', look_at_user: '시선 유지', small_reaction: '짧은 반응',
 };
 const errors = {
+  quota: 'OpenAI API 크레딧과 사용 한도를 확인해 주세요.',
+  rate_limit: '일시적 API 요청 제한에 걸렸어요. 잠시 후 이어서 실행해 주세요.',
+  unknown_429: 'OpenAI가 요청을 제한했어요. 진단에서 응답을 확인해 주세요.',
   missing_key: 'OpenRouter API 키가 필요해요.', authentication: 'OpenRouter API 키를 확인해 주세요.',
   timeout: '응답 시간이 초과됐어요.', invalid_response: '결정 형식을 읽을 수 없어요.',
-  rate_limit: '요청 한도에 도달했어요.', credits: 'OpenRouter 잔액을 확인해 주세요.',
+  credits: 'OpenRouter 잔액을 확인해 주세요.',
   network: '연결할 수 없어요.', provider_error: '결정 API에서 오류가 발생했어요.',
   baseline_error: 'GPT 비교 응답을 받지 못했어요.', busy: '다른 비교가 진행 중이에요.',
 };
@@ -67,7 +70,7 @@ function showComparison(panel, {llm, jev, endToEndMs, source}, prefix = '') {
   if (Number.isFinite(jev?.reactionProbability)) info.push(`반응 확률 ${strength(jev.reactionProbability)}`);
   if (jev?.error) info.push(problem(jev.error));
   if (llm?.error) {
-    info.push(problem(llm.error));
+    info.push(llm.diagnostic?.message ?? problem(llm.error));
     if (llm.category) info.push(llm.category);
     if (llm.upstreamStatus) info.push(`HTTP ${llm.upstreamStatus}`);
   }
