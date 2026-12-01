@@ -216,6 +216,13 @@
         <h2 id="chat-title">대화</h2>
         <button id="clear" class="quiet" type="button" disabled>대화 지우기</button>
       </div>
+      <details id="persona-check" class="persona-check">
+        <summary>페르소나 점검</summary>
+        <p>고정 시나리오로 언어, 문장 수, 지문, 이모지, 없는 능력, 카메라, 감정 단서를 검사해요. 결과는 이 화면에만 보여요.</p>
+        <button id="persona-run" class="quiet" type="button">점검 실행</button>
+        <p id="persona-status" role="status"></p>
+        <div id="persona-report"></div>
+      </details>
       <div id="messages" class="messages" role="region" aria-label="대화 기록" tabindex="0">
         <div class="welcome" id="welcome">
           <strong>안녕하세요, 스택찬이에요.</strong>

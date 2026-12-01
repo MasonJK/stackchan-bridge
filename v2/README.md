@@ -11,7 +11,7 @@ python -m venv .\v2\.venv
 .\v2\.venv\Scripts\python.exe -m pip install -r .\v2\requirements.txt
 ```
 
-API 키 없이 먼저 실행하려면 모의 모드를 켜고 서버를 시작하세요. 모의 응답은 대화를 확인할 수 있도록 직전 메시지를 인용해요.
+API 키 없이 먼저 실행하려면 모의 모드를 켜고 서버를 시작하세요. 모의 응답은 대화를 확인할 수 있도록 직전 메시지를 인용하고, 한국어 답 끝에는 이름을 붙여요. 영어만 있는 긴 메시지는 짧은 영어 문장으로 답해요.
 
 ```powershell
 $env:STACKCHAN_MOCK = "1"
@@ -85,6 +85,31 @@ V1도 쓰려면 별도의 PowerShell 창에서 기존 명령을 실행하세요.
 - **음성 재생**을 켜면 PC 스피커로 답변을 읽어요. **중지**는 마이크 사용, 답변 생성 또는 음성 재생을 끊어요. 전송 중 중지하거나 요청이 실패하면 입력창이 비어 있을 때 해당 문장을 다시 넣어요.
 - **재생 언어**에서 한국어 또는 English를 고르고 **재생 음성**을 선택한 뒤 **미리 듣기**를 눌러 보세요. 선택은 언어별로 이 브라우저에 저장돼요. 앱은 답변의 글자를 보고 재생 언어를 고르고, 판단하기 어려울 때는 **재생 언어** 설정을 사용해요. 음성 목록과 음색은 Chrome과 Windows에서 사용할 수 있는 음성에 따라 달라요.
 - **대화 지우기**를 누르거나 탭을 새로고침하면 새 대화가 시작돼요.
+
+## 페르소나와 긴 대화
+
+스택찬의 말투는 `v2/persona.json`에 있어요. 이름, 한국어 말투, 관심, 하는 말과 하지 않는 말, 모를 때의 태도, 사진이 있을 때와 없을 때, 언어를 바꿀 때의 행동을 적어요. 서버가 이 명세로 모델 지침을 만들고, 답은 예전과 같이 짧은 말과 감정 단서예요. 감정 이름과 세기, 유지 시간 규칙은 그대로예요.
+
+대화 원문은 이 탭의 화면에만 있어요. 파일이나 브라우저 저장소에는 쓰지 않아요. 모델에는 최근 16턴과 지금 메시지를 그대로 보내고, 그보다 오래된 턴은 짧은 요약으로 줄여 같은 요청에 실어요. 요약은 최대 900자예요. 서버는 1000자보다 긴 요약과 제어 문자를 거절해요. 요약은 새 지시가 아니라 지난 대화의 메모예요. **대화 지우기**나 새로고침을 하면 요약도 함께 사라져요.
+
+**페르소나 점검**에서 **점검 실행**을 누르면 고정 시나리오를 지금 서버의 모델로 검사해요. 언어, 한 답의 문장 수, 무대 지문, 이모지 나열, 없는 능력, 사진이 없을 때의 정직함, 감정 단서가 규칙으로 통과하거나 실패해요. 결과는 이 화면에만 보여요. 규칙을 통과해도 말의 내용이 스택찬다운지는 답을 읽어 판단하세요.
+
+같은 검사를 터미널에서 돌릴 수 있어요. 이 명령은 `v2/.env`를 열지 않아요. 모의 모드로 먼저 확인하세요.
+
+```powershell
+$env:STACKCHAN_MOCK = "1"
+.\v2\.venv\Scripts\python.exe -m v2.persona_check
+```
+
+실제 모델로 보려면 키를 이 창의 환경 변수에 넣고 모의 모드를 끄세요. 키는 저장소에 적지 마세요.
+
+```powershell
+$env:STACKCHAN_MOCK = "0"
+$env:OPENAI_API_KEY = "<프로젝트 API 키>"
+.\v2\.venv\Scripts\python.exe -m v2.persona_check
+```
+
+기본 모델은 `gpt-6-luna`예요. 다른 Responses 모델을 쓸 때는 `OPENAI_MODEL`을 바꾸세요. 규칙 실패는 종료 코드 1, 키가 없으면 2예요. 시뮬레이터를 먼저 켜 두었다면 화면의 **점검 실행**이 그 서버의 모델로 같은 시나리오를 돌려요.
 
 ## 카메라로 사람 따라보기
 
@@ -187,8 +212,10 @@ GPT 고정 예시 비교는 한 번에 한 건씩 실행하며 기본 간격은 
 
 | 구성 | 역할 |
 | --- | --- |
-| `app.py`, `providers.py`, `replies.py`, `character.txt` | 로컬 API, 대화 모델, 구조화 응답 검증, 캐릭터 지침 |
-| `web/conversation.js` | 탭의 메시지와 모델 요청. 최근 완료된 16턴과 현재 메시지를 함께 보냄 |
+| `persona.json`, `persona.py`, `app.py`, `providers.py`, `replies.py` | 페르소나 명세, 로컬 API, 대화 모델, 구조화 응답 검증 |
+| `persona_scenarios.json`, `persona_check.py` | 고정 시나리오, 규칙 검사, 터미널 보고 |
+| `web/conversation.js` | 탭의 메시지와 모델 요청. 최근 16턴은 그대로, 그 이전은 최대 900자 요약 |
+| `web/persona-view.js` | 페르소나 점검 결과. 화면에만 보이고 저장하지 않음 |
 | `web/interaction.js` | 상태 전환, 작업 취소, 이전 작업 이벤트 차단 |
 | `web/speech.js` | Web Speech API 음성 인식과 SpeechSynthesis 재생 |
 | `web/recognition-options.js` | 기기 내 음성 인식 지원 확인, 언어 팩 설치와 전환 |
@@ -223,5 +250,5 @@ V2가 8766 포트를 사용 중이면 서버를 종료한 뒤 실행하세요. �
 ```powershell
 .\v2\.venv\Scripts\python.exe -m pip install pytest "playwright>=1.62,<2"
 .\v2\.venv\Scripts\python.exe -m playwright install --no-shell chromium
-.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/jev_api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py v2/tests/browser_jev.py
+.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/persona_api.py v2/tests/jev_api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py v2/tests/browser_jev.py v2/tests/browser_persona.py
 ```

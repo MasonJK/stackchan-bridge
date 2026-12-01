@@ -7,6 +7,7 @@ import {attachBenchmark} from './jev-benchmark.js';
 import {attachJevControls} from './jev-view.js';
 import {LocalKoreanSpeech} from './local-korean-speech.js';
 import {attachOpenAIDiagnostics} from './openai-diagnostics.js';
+import {attachPersonaCheck} from './persona-view.js?v=2.4-c.1';
 import {RecognitionOptions} from './recognition-options.js';
 import {BrowserSpeech} from './speech.js';
 import {VisionInput} from './vision.js';
@@ -23,6 +24,7 @@ const welcome = byId('welcome');
 const announcer = byId('announcer');
 const errorBox = byId('error');
 const openaiDiagnostics = attachOpenAIDiagnostics(byId('openai-diagnostics'));
+const personaCheck = attachPersonaCheck(byId('persona-check'));
 const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
 const emotionControls = attachEmotionControls(byId('emotion-playground'), renderer, () => jev.manual());
@@ -325,6 +327,7 @@ voicePreview.addEventListener('click', async () => {
 window.addEventListener('pagehide', () => {
   interrupt(false);
   openaiDiagnostics.close();
+  personaCheck.close();
   jev.close();
   benchmark.close();
 });

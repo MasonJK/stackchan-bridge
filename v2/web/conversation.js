@@ -1,4 +1,32 @@
 const HISTORY_WINDOW = 32;
+const LINE_CHARS = 80;
+const SUMMARY_LIMIT = 900;
+
+function clip(text, limit = LINE_CHARS) {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= limit) return flat;
+  return flat.slice(0, limit - 1) + '…';
+}
+
+// Keep this reduction aligned with v2/memory.py. The transcript stays in this tab;
+// only the request carries the summary, and nothing is written to storage.
+export function summarizeOlder(messages, limit = SUMMARY_LIMIT) {
+  const lines = [];
+  for (let index = 0; index < messages.length; index += 2) {
+    const user = clip(messages[index].content);
+    if (index + 1 < messages.length) lines.push(`사용자: ${user} / 스택찬: ${clip(messages[index + 1].content)}`);
+    else lines.push(`사용자: ${user}`);
+  }
+  while (lines.length > 1 && lines.join('\n').length > limit) lines.shift();
+  const text = lines.join('\n');
+  return text.length > limit ? text.slice(0, limit) : text;
+}
+
+export function windowedTurn(history, userText) {
+  const older = history.length > HISTORY_WINDOW ? history.slice(0, -HISTORY_WINDOW) : [];
+  const recent = history.slice(-HISTORY_WINDOW);
+  return {messages: [...recent, {role: 'user', content: userText}], summary: summarizeOlder(older)};
+}
 
 export class Conversation {
   #messages = [];
@@ -17,7 +45,9 @@ export class Conversation {
     this.#pending = user;
     this.#notify('pending');
     try {
-      const payload = {messages: [...this.#messages.slice(-HISTORY_WINDOW), user]};
+      const turn = windowedTurn(this.#messages, content);
+      const payload = {messages: turn.messages};
+      if (turn.summary) payload.summary = turn.summary;
       if (image) payload.image = image;
       const response = await fetch('/api/reply', {
         method: 'POST',

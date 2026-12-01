@@ -21,22 +21,27 @@ from .jev import DecisionContext, EVENT_COOLDOWN, JevDecisionProvider, JevError,
 from .jev_experiment import Experiment, prepare_study
 from .jev_policy import SoftThresholds
 from .local_stt import AUDIO_CONTENT_TYPES, MAX_AUDIO_BYTES, KoreanSpeech, SpeechError, installed_korean_speech
+from .memory import MAX_SUMMARY_CHARS, with_summary
 from .openai_errors import retry_header, safe_identifier
+from .persona import INSTRUCTIONS
+from .persona_check import run_check
 from .providers import DialogueProvider, MockProvider, OpenAIProvider, ProviderError, Settings
 from .replies import DialogueReply
 
 PORT = 8766
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
-INSTRUCTIONS = (ROOT / "character.txt").read_text(encoding="utf-8")
 TURN_TIMEOUT = 45
+PERSONA_TIMEOUT = 400
 MAX_MESSAGE_LENGTH = 4000
 MAX_MESSAGES = 33
 IMAGE_PREFIX = "data:image/jpeg;base64,"
 MAX_IMAGE_BYTES = 384 * 1024
 MAX_IMAGE_LENGTH = len(IMAGE_PREFIX) + 4 * ((MAX_IMAGE_BYTES + 2) // 3)
 # Allow the full text window even when JSON encodes supplementary characters as surrogate pairs.
-MAX_TURN_BYTES = MAX_MESSAGES * (MAX_MESSAGE_LENGTH * 12 + 100) + MAX_IMAGE_LENGTH + 1024
+MAX_TURN_BYTES = (
+    MAX_MESSAGES * (MAX_MESSAGE_LENGTH * 12 + 100) + MAX_SUMMARY_CHARS * 12 + MAX_IMAGE_LENGTH + 1024
+)
 SCENARIOS = {item["id"]: item for item in json.loads((ROOT / "jev_scenarios.json").read_text(encoding="utf-8"))}
 
 
@@ -58,6 +63,7 @@ class Turn(BaseModel):
 
     messages: list[Message] = Field(min_length=1, max_length=MAX_MESSAGES)
     image: str | None = Field(default=None, max_length=MAX_IMAGE_LENGTH, repr=False)
+    summary: str | None = Field(default=None, max_length=MAX_SUMMARY_CHARS)
 
     @field_validator("messages")
     @classmethod
@@ -68,6 +74,18 @@ class Turn(BaseModel):
         ):
             raise ValueError("Expected alternating dialogue ending with a user message")
         return messages
+
+    @field_validator("summary")
+    @classmethod
+    def valid_summary(cls, summary: str | None) -> str | None:
+        if summary is None:
+            return None
+        cleaned = summary.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if not cleaned:
+            return None
+        if any(ord(char) < 32 and char not in "\n\t" for char in cleaned):
+            raise ValueError("summary contains control characters")
+        return cleaned
 
     @field_validator("image")
     @classmethod
@@ -98,10 +116,11 @@ async def wait_for_disconnect(request: Request) -> None:
 
 async def reply_while_connected(request: Request, provider: DialogueProvider, turn: Turn) -> DialogueReply | None:
     messages = [message.model_dump() for message in turn.messages]
+    instructions = with_summary(INSTRUCTIONS, turn.summary)
     if turn.image:
-        response = provider.reply(messages, INSTRUCTIONS, image=turn.image)
+        response = provider.reply(messages, instructions, image=turn.image)
     else:
-        response = provider.reply(messages, INSTRUCTIONS)
+        response = provider.reply(messages, instructions)
     return await run_while_connected(request, response, TURN_TIMEOUT)
 
 
@@ -315,6 +334,26 @@ def create_app(
         except (ImportError, OSError, RuntimeError, ValueError) as error:
             raise HTTPException(503, "PC의 한국어 인식 엔진을 실행할 수 없어요. 설치를 확인해 주세요.") from error
         return JSONResponse({"text": text[:MAX_MESSAGE_LENGTH].rstrip()})
+
+    @app.post("/api/persona/check")
+    async def persona_check(request: Request) -> Response:
+        try:
+            raw = await bounded_body(request, 256, "점검 요청이 너무 커요.")
+        except ClientDisconnect:
+            return Response(status_code=204)
+        if raw.strip() not in (b"", b"{}"):
+            raise HTTPException(422, "점검 요청 형식을 확인해 주세요.")
+        try:
+            report = await run_while_connected(request, run_check(app.state.provider), PERSONA_TIMEOUT)
+        except ProviderError:
+            return JSONResponse({"error": "timeout"}, status_code=504)
+        if report is None:
+            return Response(status_code=204)
+        report["mode"] = settings.mode
+        report["modeLabel"] = {"mock": "모의 모델", "openai": "OpenAI", "missing_key": "키 없음"}.get(
+            settings.mode, settings.mode,
+        )
+        return JSONResponse(report)
 
     @app.post("/api/reply")
     async def reply(request: Request) -> Response:

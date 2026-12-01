@@ -215,6 +215,16 @@ h1 { display: flex; align-items: center; gap: 9px; font-size: clamp(1.25rem, 2.5
 
 .chat { display: flex; flex-direction: column; overflow: hidden; background: #fff; border: 1px solid #d9e3e8; }
 .chat-top { display: flex; justify-content: space-between; align-items: center; padding: 15px 17px; border-bottom: 1px solid #e4ecef; }
+.persona-check { margin: 10px 16px 0; font-size: .82rem; color: #466173; }
+.persona-check summary { cursor: pointer; width: fit-content; }
+.persona-check > :not(summary) { margin-top: 6px; }
+.persona-check button { margin-top: 2px; }
+.persona-result { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.persona-result li { border: 1px solid #d7e3e7; border-radius: 10px; padding: 8px 10px; background: #f7fbfb; }
+.persona-result li.fail { border-color: #f2d5cc; background: #fff7f4; }
+.persona-result p { margin-top: 4px; }
+.persona-reply { color: #17283a; white-space: pre-wrap; overflow-wrap: anywhere; }
+.persona-note { color: #6a7f8c; }
 h2 { font-size: 1.05rem; }
 .quiet, .send {
   min-height: 38px; padding: 7px 11px; border: 1px solid transparent; border-radius: 10px;
