@@ -268,12 +268,31 @@ def format_report(report: dict) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def emit(stream, text: str) -> None:
+    """Write UTF-8 even when Windows stdout is still cp1252."""
+    reconfigure = getattr(stream, "reconfigure", None)
+    if reconfigure is not None:
+        try:
+            reconfigure(encoding="utf-8")
+        except (AttributeError, OSError, ValueError):
+            pass
+    try:
+        stream.write(text)
+        stream.flush()
+    except UnicodeEncodeError:
+        buffer = getattr(stream, "buffer", None)
+        if buffer is None:
+            raise
+        buffer.write(text.encode("utf-8"))
+        buffer.flush()
+
+
 def main() -> int:
     settings = Settings.from_env()
     if settings.mock:
         report = asyncio.run(run_check(MockProvider()))
     elif not settings.api_key:
-        print("OPENAI_API_KEY가 없어요. 모의 점검은 STACKCHAN_MOCK=1로 실행하세요.", file=sys.stderr)
+        emit(sys.stderr, "OPENAI_API_KEY가 없어요. 모의 점검은 STACKCHAN_MOCK=1로 실행하세요.\n")
         return 2
     else:
         async def live():
@@ -283,7 +302,7 @@ def main() -> int:
         report = asyncio.run(live())
     report["mode"] = settings.mode
     report["modeLabel"] = MODE_LABEL.get(settings.mode, settings.mode)
-    sys.stdout.write(format_report(report))
+    emit(sys.stdout, format_report(report))
     return 0 if report["failed"] == 0 else 1
 
 

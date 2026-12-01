@@ -205,10 +205,11 @@ def test_cli_prints_the_mock_report_without_reading_a_key(tmp_path):
     env = os.environ.copy()
     env["STACKCHAN_MOCK"] = "1"
     env["OPENAI_API_KEY"] = "synthetic-should-not-appear"
+    env["PYTHONIOENCODING"] = "cp1252"
     env.pop("PYTHONPATH", None)
     completed = subprocess.run(
         [sys.executable, "-m", "v2.persona_check"], cwd=ROOT, env=env,
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     assert completed.returncode == 0, completed.stderr
     assert "통과 9 / 9" in completed.stdout
@@ -216,9 +217,10 @@ def test_cli_prints_the_mock_report_without_reading_a_key(tmp_path):
     missing = os.environ.copy()
     missing.pop("OPENAI_API_KEY", None)
     missing.pop("STACKCHAN_MOCK", None)
+    missing["PYTHONIOENCODING"] = "cp1252"
     refused = subprocess.run(
         [sys.executable, "-m", "v2.persona_check"], cwd=ROOT, env=missing,
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     assert refused.returncode == 2
     assert "STACKCHAN_MOCK=1" in refused.stderr

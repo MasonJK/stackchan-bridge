@@ -109,7 +109,7 @@ $env:OPENAI_API_KEY = "<프로젝트 API 키>"
 .\v2\.venv\Scripts\python.exe -m v2.persona_check
 ```
 
-기본 모델은 `gpt-6-luna`예요. 다른 Responses 모델을 쓸 때는 `OPENAI_MODEL`을 바꾸세요. 규칙 실패는 종료 코드 1, 키가 없으면 2예요. 시뮬레이터를 먼저 켜 두었다면 화면의 **점검 실행**이 그 서버의 모델로 같은 시나리오를 돌려요.
+기본 모델은 `gpt-6-luna`예요. 다른 Responses 모델을 쓸 때는 `OPENAI_MODEL`을 바꾸세요. 규칙 실패는 종료 코드 1, 키가 없으면 2예요. 보고는 UTF-8이라 Windows 기본 코드 페이지에서도 한국어가 출력돼요. 시뮬레이터를 먼저 켜 두었다면 화면의 **점검 실행**이 그 서버의 모델로 같은 시나리오를 돌려요.
 
 ## 카메라로 사람 따라보기
 
