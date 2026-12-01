@@ -10,6 +10,7 @@ const poses = {
   TRANSCRIBING: 'transcribe',
   GENERATING: 'generate',
   SPEAKING: 'speak',
+  INTERRUPTED: 'listen',
   ERROR: 'error',
 };
 
@@ -33,7 +34,8 @@ export class BehaviorRenderer {
 
   show(state) {
     if (state !== 'IDLE') this.endReplay();
-    this.robot.dataset.behavior = poses[state];
+    this.robot.dataset.behavior = poses[state] ?? 'idle';
+    this.robot.dataset.turn = state;
   }
 
   look({yaw, pitch}) {
@@ -81,6 +83,7 @@ export class BehaviorRenderer {
       }[behavior] ?? 'idle';
       if (this.#motionPreview && time >= this.#motionPreview.until) this.#motionPreview = null;
       if (this.#motionPreview) activity = this.#motionPreview.activity;
+      this.robot.dataset.activity = activity;
       const pose = this.#motion.update(this.#gaze, mood, behavior === 'speak' || activity === 'speaking', time, {
         activity, reducedMotion: this.#motionPreference.matches,
       });

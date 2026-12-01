@@ -242,7 +242,7 @@ export function attachJevControls(panel, renderer, emotions, isBusy, record) {
     },
     state(state) {
       interactionState = state;
-      if (state === 'LISTENING' || state === 'GENERATING') cancel();
+      if (state === 'LISTENING' || state === 'GENERATING' || state === 'INTERRUPTED') cancel();
       refreshIdle();
     },
     finished() {

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StackChan V2.4-C.1</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/styles.css?v=2.5-motion">
+  <link rel="stylesheet" href="/assets/styles.css?v=2.6-turn">
 </head>
 <body>
   <header class="top">
@@ -316,8 +316,27 @@
         <p id="current-voice" class="current-voice" aria-live="polite"></p>
       </div>
       <p class="voice-notice" id="voice-notice" hidden></p>
+      <details id="voice-mock" class="voice-mock" hidden>
+        <summary>목소리 모의</summary>
+        <p>마이크와 스피커 없이 말 차례를 넣어요. 소리 데이터는 만들지 않아요.</p>
+        <p id="voice-mock-phase" role="status">대기 · IDLE</p>
+        <label>넣을 문장
+          <input id="voice-mock-text" type="text" value="스택찬, 오늘 날씨 어때?" maxlength="200">
+        </label>
+        <div class="voice-mock-actions">
+          <button type="button" id="voice-mock-start" class="quiet">사용자가 말하기</button>
+          <button type="button" id="voice-mock-partial" class="quiet">부분 인식</button>
+          <button type="button" id="voice-mock-final" class="quiet">말이 끝남</button>
+          <button type="button" id="voice-mock-barge" class="quiet">말하다 끼어들기</button>
+          <button type="button" id="voice-mock-echo" class="quiet">에코로 무시</button>
+          <button type="button" id="voice-mock-silence" class="quiet">침묵</button>
+          <button type="button" id="voice-mock-error" class="quiet">인식 오류</button>
+          <button type="button" id="voice-mock-scenario" class="quiet">시나리오 재생</button>
+        </div>
+        <p id="voice-mock-log"></p>
+      </details>
     </section>
   </main>
-  <script type="module" src="/assets/app.js?v=2.5-motion"></script>
+  <script type="module" src="/assets/app.js?v=2.6-turn"></script>
 </body>
 </html>

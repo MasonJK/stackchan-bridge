@@ -11,7 +11,9 @@ import {attachOpenAIDiagnostics} from './openai-diagnostics.js';
 import {attachPersonaCheck} from './persona-view.js?v=2.4-c.1';
 import {RecognitionOptions} from './recognition-options.js';
 import {BrowserSpeech} from './speech.js';
+import {createTurnSession} from './turn-session.js?v=2.6-turn';
 import {VisionInput} from './vision.js';
+import {attachVoiceMock} from './voice-mock.js?v=2.6-turn';
 import {VoicePicker} from './voice-picker.js';
 
 const byId = id => document.getElementById(id);
@@ -53,12 +55,11 @@ const activities = {
   TRANSCRIBING: '말한 내용을 글로 바꾸는 중',
   GENERATING: '답변을 만드는 중',
   SPEAKING: '음성을 재생하는 중',
+  INTERRUPTED: '말을 끊고 듣는 중',
   ERROR: '다시 시도할 수 있어요',
 };
 
-let microphone = null;
 let playback = null;
-let pendingDraft = null;
 let hasHistory = false;
 
 const interaction = new Interaction((state, error) => {
@@ -81,9 +82,10 @@ const conversation = new Conversation((entries, change) => {
     messages.replaceChildren(...entries.map(entry => {
       const item = document.createElement('article');
       item.className = `message ${entry.role}`;
+      if (entry.interrupted) item.classList.add('interrupted');
       const label = document.createElement('p');
       label.className = 'message-label';
-      label.textContent = entry.role === 'assistant' ? '스택찬' : '나';
+      label.textContent = entry.role === 'assistant' ? (entry.interrupted ? '스택찬 · 말이 끊김' : '스택찬') : '나';
       const bubble = document.createElement('p');
       bubble.className = 'bubble';
       bubble.textContent = entry.content;
@@ -91,7 +93,7 @@ const conversation = new Conversation((entries, change) => {
       return item;
     }));
   }
-  if (change === 'reply') announcer.textContent = entries.at(-1).content;
+  if (change === 'reply' || change === 'interrupt') announcer.textContent = entries.at(-1).content;
   messages.scrollTop = messages.scrollHeight;
   updateControls();
 });
@@ -115,9 +117,12 @@ function updateMicrophoneOptions() {
 }
 
 function updateControls() {
-  mic.disabled = !(useKoreanSpeech() || speech.canListen) || (interaction.busy && !microphone);
-  mic.setAttribute('aria-pressed', String(interaction.state === 'LISTENING'));
-  input.readOnly = Boolean(microphone);
+  const canTalk = useKoreanSpeech() || speech.canListen;
+  const openMic = turn.holding || turn.state.phase === 'listening' || turn.state.phase === 'interrupted';
+  const bargeable = ['SPEAKING', 'GENERATING', 'INTERRUPTED'].includes(interaction.state);
+  mic.disabled = !canTalk || (interaction.busy && !openMic && !bargeable);
+  mic.setAttribute('aria-pressed', String(interaction.state === 'LISTENING' || interaction.state === 'INTERRUPTED'));
+  input.readOnly = (turn.state.phase === 'listening' || turn.state.phase === 'interrupted') && !turn.mocked;
   byId('send').disabled = interaction.busy || !input.value.trim();
   byId('stop').disabled = !interaction.busy;
   byId('clear').disabled = !hasHistory && !interaction.busy && !input.value;
@@ -127,20 +132,19 @@ function updateControls() {
   vision.update(interaction.busy);
 }
 
-function restoreDraft(draft) {
-  if (!input.value.trim()) input.value = draft.text;
-}
+const turn = createTurnSession({
+  interaction, conversation, speech, koreanSpeech, recognitionOptions, vision, jev, voicePicker,
+  openaiDiagnostics, input, autoSend, tts, language, activity, useKorean: useKoreanSpeech,
+  updateControls, now: () => performance.now(),
+});
 
-function interrupt(keepDraft = true) {
-  const capture = microphone;
-  const draft = pendingDraft;
-  microphone = null;
+function userStop(keepDraft = true) {
   playback = null;
-  pendingDraft = null;
-  jev.stop();
-  interaction.interrupt();
-  if (keepDraft && capture) input.value = capture.draft;
-  if (keepDraft && draft) restoreDraft(draft);
+  turn.stop(keepDraft);
+  if (interaction.busy) {
+    jev.stop();
+    interaction.interrupt();
+  }
   updateControls();
 }
 
@@ -162,159 +166,62 @@ async function play(text, operation, pronunciation) {
   }
 }
 
-async function submit(text, voiceOperation = null) {
-  const content = text.trim();
-  if (!content || (voiceOperation && !interaction.isCurrent(voiceOperation))) return;
-  const operation = voiceOperation ?? interaction.begin('GENERATING');
-  if (!operation) return;
-  if (voiceOperation) interaction.move(operation, 'GENERATING');
-  const started = performance.now();
-  const history = conversation.recentHistory?.() ?? [];
-
-  const draft = {text: content};
-  pendingDraft = draft;
-  input.value = '';
-  updateControls();
-  try {
-    let image;
-    if (vision.wantsFrame()) {
-      activity.textContent = '카메라 사진을 붙이는 중';
-      image = await vision.takeFrame(operation.signal);
-      activity.textContent = '사진과 함께 답변을 만드는 중';
-    }
-    operation.signal.throwIfAborted();
-    const result = await conversation.send(content, operation.signal, image);
-    if (!interaction.isCurrent(operation)) return;
-    pendingDraft = null;
-    // An older conversation module may still return the reply as a string.
-    const reply = typeof result === 'string' ? {text: result} : result;
-    const decision = jev.reply(reply, {
-      history, userMessage: content.slice(0, 1200), assistantReply: reply.text.slice(0, 1200),
-    }, operation.signal, started);
-    if (decision) await decision;
-    if (!interaction.isCurrent(operation)) return;
-    if (tts.checked && speech.canSpeak) {
-      await play(reply.text, operation, voicePicker.forReply(reply.text));
-    }
-    interaction.finish(operation);
-    jev.finished();
-  } catch (error) {
-    if (!interaction.isCurrent(operation)) return;
-    if (pendingDraft === draft) restoreDraft(draft);
-    openaiDiagnostics.show(error.diagnostic);
-    interaction.fail(operation, error.message || '대화를 계속할 수 없어요. 다시 시도해 주세요.');
-  } finally {
-    if (pendingDraft === draft) pendingDraft = null;
-  }
-}
-
-function mergeDraft(draft, transcript) {
-  return [draft.trimEnd(), transcript].filter(Boolean).join(' ').slice(0, input.maxLength);
-}
-
-async function startMicrophone() {
-  const local = useKoreanSpeech();
-  if (!(local || speech.canListen) || interaction.busy) return;
-  const capture = {draft: input.value, transcript: ''};
-  microphone = capture;
-  const operation = interaction.begin('LISTENING');
-  if (local) activity.textContent = '마이크를 여는 중';
-  updateControls();
-  try {
-    const transcribing = () => interaction.move(operation, 'TRANSCRIBING');
-    const recognizer = local ? koreanSpeech : speech;
-    const {finish, result} = recognizer.listen({
-      language: language.value,
-      processLocally: recognitionOptions.processLocally,
-      signal: operation.signal,
-      onListening: () => {
-        if (interaction.isCurrent(operation)) activity.textContent = activities.LISTENING;
-      },
-      onTranscribing: transcribing,
-      onTranscript: text => {
-        if (!interaction.isCurrent(operation)) return;
-        capture.transcript = text;
-        input.value = mergeDraft(capture.draft, text);
-      },
-    });
-    capture.finish = finish;
-    const transcript = await result;
-    if (!interaction.isCurrent(operation)) return;
-    transcribing();
-    microphone = null;
-    input.value = mergeDraft(capture.draft, transcript);
-    if (autoSend.checked && !capture.draft.trim()) {
-      await submit(input.value, operation);
-    } else {
-      interaction.finish(operation);
-      input.focus();
-    }
-  } catch (error) {
-    if (!interaction.isCurrent(operation)) return;
-    microphone = null;
-    input.value = capture.transcript ? mergeDraft(capture.draft, capture.transcript) : capture.draft;
-    const message = error.message || '마이크를 시작하지 못했어요.';
-    interaction.fail(operation, capture.transcript ? `${message} 입력창에 남은 문장을 수정해서 보낼 수 있어요.` : message);
-    if (capture.transcript) input.focus();
-  }
-}
-
 byId('composer').addEventListener('submit', event => {
   event.preventDefault();
-  void submit(input.value);
+  turn.submitText(input.value);
 });
 input.addEventListener('input', updateControls);
 input.addEventListener('keydown', event => {
   // IME confirmation also uses Enter while composing Korean and other languages.
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
-  void submit(input.value);
+  turn.submitText(input.value);
 });
 
 let pushPointer = null;
 mic.addEventListener('pointerdown', event => {
-  if (event.button !== 0 || microphone || mic.disabled) return;
+  if (event.button !== 0 || turn.holding || mic.disabled) return;
   pushPointer = event.pointerId;
   mic.setPointerCapture(pushPointer);
-  void startMicrophone();
+  turn.press();
 });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   mic.addEventListener(type, event => {
     if (event.pointerId !== pushPointer) return;
     pushPointer = null;
-    microphone?.finish?.();
+    turn.release();
   });
 }
 mic.addEventListener('keydown', event => {
   if (event.key !== ' ' && event.key !== 'Enter') return;
   event.preventDefault();
-  if (!event.repeat) void startMicrophone();
+  if (!event.repeat) turn.press();
 });
 mic.addEventListener('keyup', event => {
   if (event.key !== ' ' && event.key !== 'Enter') return;
   event.preventDefault();
-  microphone?.finish?.();
+  turn.release();
 });
 mic.addEventListener('blur', () => {
-  if (pushPointer === null) microphone?.finish?.();
+  if (pushPointer === null && turn.holding) turn.release();
 });
 mic.addEventListener('click', event => {
   if (event.detail !== 0) return;
-  if (microphone) microphone.finish?.();
-  else void startMicrophone();
+  if (turn.holding) turn.release();
+  else turn.press();
 });
 
-byId('stop').addEventListener('click', () => interrupt());
+byId('stop').addEventListener('click', () => userStop());
 byId('clear').addEventListener('click', () => {
-  interrupt(false);
+  userStop(false);
   vision.disarm();
+  turn.clear();
   input.value = '';
-  conversation.clear();
   renderer.setEmotion({emotion: 'neutral'});
   input.focus();
 });
 tts.addEventListener('change', () => {
-  if (!tts.checked && playback) interrupt();
+  if (!tts.checked && (playback || turn.state.tts !== 'off')) userStop();
 });
 voicePreview.addEventListener('click', async () => {
   const operation = interaction.begin('IDLE');
@@ -327,7 +234,7 @@ voicePreview.addEventListener('click', async () => {
   }
 });
 window.addEventListener('pagehide', () => {
-  interrupt(false);
+  userStop(false);
   openaiDiagnostics.close();
   personaCheck.close();
   jev.close();
@@ -352,7 +259,20 @@ async function showModel() {
     vision.setMode(mode);
     jev.setAvailability(availability);
     benchmark.update();
-    if (mode === 'mock') indicator.textContent = '모의 모델';
+    if (mode === 'mock') {
+      indicator.textContent = '모의 모델';
+      attachVoiceMock(byId('voice-mock'), turn, true);
+      window.stackchanTurn = {
+        dispatch: event => turn.dispatch(event),
+        get state() { return turn.state; },
+        get trace() { return turn.trace; },
+        get maxUtterances() { return turn.maxUtterances; },
+        get utterances() { return turn.utterances; },
+        get simulate() { return turn.simulate; },
+        set simulate(value) { turn.simulate = value; },
+        play: text => import('./voice-mock.js?v=2.6-turn').then(mod => mod.playInterruption(turn, text)),
+      };
+    }
     else if (mode === 'missing_key') indicator.textContent = `${model} · API 키 필요`;
     else indicator.textContent = model;
   } catch {

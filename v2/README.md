@@ -86,6 +86,48 @@ V1도 쓰려면 별도의 PowerShell 창에서 기존 명령을 실행하세요.
 - **재생 언어**에서 한국어 또는 English를 고르고 **재생 음성**을 선택한 뒤 **미리 듣기**를 눌러 보세요. 선택은 언어별로 이 브라우저에 저장돼요. 앱은 답변의 글자를 보고 재생 언어를 고르고, 판단하기 어려울 때는 **재생 언어** 설정을 사용해요. 음성 목록과 음색은 Chrome과 Windows에서 사용할 수 있는 음성에 따라 달라요.
 - **대화 지우기**를 누르거나 탭을 새로고침하면 새 대화가 시작돼요.
 
+## 말 차례와 끼어들기
+
+말은 `대기 → 듣기 → 생각 → 말하기`로 넘어가고, 사용자가 끼어들면 `끼어들기`가 돼요. 시간 초과나 인식 실패는 `오류`예요. 화면의 상태 글자는 `IDLE`, `LISTENING`, `TRANSCRIBING`, `GENERATING`, `SPEAKING`, `INTERRUPTED`, `ERROR`예요. `TRANSCRIBING`은 듣기 차례 안에서 최종 결과를 기다리는 동안이고, `INTERRUPTED`는 듣기 자세 그대로예요.
+
+전환은 `v2/turn.py`와 같은 내용의 `v2/web/turn.js`가 결정해요. 둘 다 화면과 오디오 API 없이 `(상태, 사건, 시각) → (상태, 효과)`만 돌려요. 효과는 세션이 마이크, 답변 요청, 음성 재생에 적용해요.
+
+**말하다 끼어들기.** 로봇이 말하거나 답을 만드는 중에 사용자가 말하면 `speechSynthesis`를 바로 멈추고, 고개는 듣기의 `frameCommand` 동작으로 돌아가요. 진행 중인 `/api/reply`는 끊거나 버려서, 늦게 도착한 답을 읽지 않아요. 말은 겹치지 않아요.
+
+기록은 이렇게 남겨요.
+
+| 상황 | 대화 기록 |
+| --- | --- |
+| **중지** | 화면에 나온 답을 그대로 둬요. |
+| 재생이 시작되기 전에 끼어듦, 또는 글자 경계가 없음 | 그 답을 `(끊김)`으로 바꿔요. 안 읽은 문장은 남기지 않아요. |
+| 경계가 문장 중간 | 읽은 앞부분과 `…(끊김)`만 남겨요. |
+| 경계가 문장 끝 | 답 전체를 그대로 두고 끊김 표시를 하지 않아요. |
+
+경계 숫자는 브라우저 `SpeechSynthesis`의 UTF-16 글자 위치예요. 실제로 몇 초를 들었는지는 재지 않아요. `interrupted` 표시는 이 탭 안에만 있고, 서버로 보낼 때는 `role`과 `content`만 보내요. 16턴보다 오래된 끊긴 답은 요약에서 `스택찬(끊김)`으로 줄여요. 끊기지 않은 요약 문장은 이전과 같아요.
+
+**에코.** 이것은 음향 반향 제거가 아니에요. 말하는 동안과 끼어든 뒤 400ms 동안은, 마이크 버튼을 누른 사용자 차례이거나 모의 입력의 음성 활동이 0.72 이상일 때만 인식 결과를 받아요. Chrome의 Web Speech API는 마이크 크기를 주지 않아요. 그래서 실제 마이크에서 끼어들기는 버튼을 다시 누르는 방식이에요. 버튼을 누른 뒤의 결과는 사용자 말로 표시되므로, 스피커 소리가 마이크에 들어가면 그 꼬리가 인식될 수 있어요. 0.72는 모의 입력용 기준이고, 실내 소음에서 측정한 값이 아니에요.
+
+말이 없거나 인식 연결이 한 번 실패하면 같은 듣기 차례를 한 번 더 열어요. 두 번째에도 실패하면 오류를 보여요. 권한 거부, 마이크 없음, 듣기 시간 초과(45초), 최종 결과 시간 초과(8초)는 다시 시도하지 않아요. 모의 패널의 **침묵**은 바로 무음 오류예요.
+
+**목소리 모의**는 `STACKCHAN_MOCK=1`일 때만 보여요. 마이크와 음성 파일이 없어도 버튼으로 사용자 말, 부분 인식, 말 끝, 끼어들기, 에코로 무시, 침묵, 인식 오류를 넣을 수 있어요. **시나리오 재생**은 타이머로 말을 시작하고, 답을 읽다 끼어들고, 침묵한 뒤 인식 오류를 한 번 재시도해요. 이 경로는 `MediaRecorder`를 쓰지 않고 오디오를 저장하지 않아요. 입력창으로 보내는 기존 대화는 지금처럼 브라우저 `speechSynthesis`를 써요.
+
+저장소 루트의 PowerShell에서 모의 모드로 실행한 뒤 Chrome에서 열어요.
+
+```powershell
+$env:STACKCHAN_MOCK = "1"
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+[StackChan V2 열기](http://127.0.0.1:8766). **목소리 모의**를 열고 **시나리오 재생**을 누르세요. 화면은 `docs/demo/turn-idle.png`, `turn-listening.png`, `turn-thinking.png`, `turn-speaking.png`, `turn-interrupted.png`, `turn-error.png`와 `turn-barge-in.webm`에 있어요.
+
+실제 마이크로 확인할 항목은 아래 다섯 가지예요. 자동 테스트는 마이크를 열지 않아요.
+
+1. Chrome에서 마이크를 허용하고 **눌러서 말하기**를 누른 채 말한 뒤 놓으세요. 문장이 입력창에 들어오거나, **인식 후 바로 전송**이 켜져 있으면 답이 재생돼요. 실패는 말이 끝났는데 `LISTENING`에 머물거나, 버튼을 누르지 않았는데 전송되는 경우예요.
+2. 답이 재생되는 동안 마이크 버튼을 다시 누르세요. 재생이 바로 멈추고 `INTERRUPTED`와 듣기 자세가 되며, 아직 읽지 않은 뒷부분이 다음 질문의 맥락으로 통째로 쓰이지 않아요. 실패는 말이 겹치거나 끼어든 뒤에도 이전 답이 끝까지 재생되는 경우예요.
+3. **중지**는 화면에 나온 답을 그대로 남겨요. 실패는 중지를 눌렀는데 답이 `(끊김)`으로 바뀌는 경우예요.
+4. 로봇이 말하는 동안 마이크 버튼은 누르지 마세요. 스피커 소리만으로 입력창이 채워지면 실패예요. 버튼을 누른 채 스피커가 울리면 그 꼬리가 인식될 수 있고, 이것은 음향 반향 제거가 없어서 그래요.
+5. 버튼을 누른 채 아무 말도 하지 않거나 권한을 거절해 보세요. 안내가 뜨고 같은 문장을 다시 보낼 수 있어야 해요. 실패는 오류 없이 마이크가 계속 점유되거나 빈 문장이 전송되는 경우예요.
+
 ## 페르소나와 긴 대화
 
 스택찬의 말투는 `v2/persona.json`에 있어요. 이름, 한국어 말투, 관심, 하는 말과 하지 않는 말, 모를 때의 태도, 사진이 있을 때와 없을 때, 언어를 바꿀 때의 행동을 적어요. 서버가 이 명세로 모델 지침을 만들고, 답은 예전과 같이 짧은 말과 감정 단서예요. 감정 이름과 세기, 유지 시간 규칙은 그대로예요.
@@ -233,7 +275,9 @@ GPT 고정 예시 비교는 한 번에 한 건씩 실행하며 기본 간격은 
 | `persona_scenarios.json`, `persona_check.py` | 고정 시나리오, 규칙 검사, 터미널 보고 |
 | `web/conversation.js` | 탭의 메시지와 모델 요청. 최근 16턴은 그대로, 그 이전은 최대 900자 요약 |
 | `web/persona-view.js` | 페르소나 점검 결과. 화면에만 보이고 저장하지 않음 |
-| `web/interaction.js` | 상태 전환, 작업 취소, 이전 작업 이벤트 차단 |
+| `web/interaction.js` | 상태 전환, 작업 취소, 끼어들기 때 이전 작업 중단 |
+| `turn.py`, `web/turn.js`, `web/turn-session.js` | 말 차례 상태 기계와 마이크·답변·재생에 대한 적용 |
+| `web/voice-mock.js` | 모의 모드의 대본 음성. 마이크와 오디오 저장 없음 |
 | `web/speech.js` | Web Speech API 음성 인식과 SpeechSynthesis 재생 |
 | `web/recognition-options.js` | 기기 내 음성 인식 지원 확인, 언어 팩 설치와 전환 |
 | `local_stt.py`, `web/local-korean-speech.js` | 선택적 한국어 녹음과 로컬 Whisper 인식 |
@@ -251,7 +295,7 @@ GPT 고정 예시 비교는 한 번에 한 건씩 실행하며 기본 간격은 
 
 입력과 음성은 탭의 같은 대화 기록에 합쳐져요. 기록은 탭 메모리에만 유지되고, 앱은 대화를 파일이나 브라우저 저장소에 기록하지 않아요. OpenAI 모드에서는 메시지와 최근 맥락을 OpenAI API로 보내며 Responses 요청에 `store: false`를 사용해요. 모델 키는 서버에서 읽어요. 음성 인식은 브라우저 설정에 따라 브라우저 제공사의 네트워크 서비스에서 처리될 수 있어요.
 
-타이핑 또는 바로 보내는 음성은 `GENERATING`으로 이어져요. 편집 모드의 음성은 `LISTENING → TRANSCRIBING → IDLE`에서 입력을 기다려요. 브라우저의 재생 시작 이벤트가 도착하면 `SPEAKING`으로 전환하고, 종료 또는 중지하면 `IDLE`로 돌아와요. 음성 재생을 끈 경우 답변 표시 후 바로 `IDLE`로 돌아와요. 오류 시에는 `ERROR`에서 안내를 표시하고 새 입력을 받습니다.
+타이핑 또는 바로 보내는 음성은 `GENERATING`으로 이어져요. 편집 모드의 음성은 `LISTENING → TRANSCRIBING → IDLE`에서 입력을 기다려요. 브라우저의 재생 시작 이벤트가 도착하면 `SPEAKING`으로 전환하고, 종료 또는 중지하면 `IDLE`로 돌아와요. 재생 중에 사용자가 말하면 `INTERRUPTED`에서 듣기로 돌아가고, 읽다만 답은 위 기록 규칙으로 줄여요. 음성 재생을 끈 경우 답변 표시 후 바로 `IDLE`로 돌아와요. 오류 시에는 `ERROR`에서 안내를 표시하고 새 입력을 받습니다.
 
 시선은 각도를 나타내는 `yaw`와 `pitch`로 렌더러에 전달돼요. CSS 3D 머리 관절에 시선, 감정 몸짓, 말할 때의 끄덕임을 합성해요. 감정 입력과 동작의 API는 아키텍처 문서를 참고하세요. [V2.4-A 감정과 움직임](../docs/architecture.md#v24-a-emotion-and-head-motion)
 
@@ -269,5 +313,5 @@ V2가 8766 포트를 사용 중이면 서버를 종료한 뒤 실행하세요. �
 ```powershell
 .\v2\.venv\Scripts\python.exe -m pip install pytest "playwright>=1.62,<2"
 .\v2\.venv\Scripts\python.exe -m playwright install --no-shell chromium
-.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/persona_api.py v2/tests/jev_api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py v2/tests/browser_motion.py v2/tests/browser_jev.py v2/tests/browser_persona.py v2/tests/test_motion_frame.py
+.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/persona_api.py v2/tests/jev_api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py v2/tests/browser_motion.py v2/tests/browser_jev.py v2/tests/browser_persona.py v2/tests/test_motion_frame.py v2/tests/test_turn.py v2/tests/browser_turn.py
 ```

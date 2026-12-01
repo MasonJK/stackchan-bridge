@@ -288,6 +288,15 @@ textarea { display: block; width: 100%; min-height: 58px; max-height: 180px; res
 .recognition-options button, .voice-picker button { min-height: 30px; padding-block: 4px; }
 .current-voice { flex-basis: 100%; color: #506b7c; overflow-wrap: anywhere; }
 .voice-notice { margin: -4px 17px 14px; color: #506b7c; font-size: .8rem; }
+.voice-mock { margin: 0 16px 14px; color: #466173; font-size: .82rem; }
+.voice-mock summary { cursor: pointer; width: fit-content; }
+.voice-mock > :not(summary) { margin-top: 6px; }
+.voice-mock label { display: flex; flex-direction: column; gap: 4px; }
+.voice-mock input { border: 1px solid #d7e3e7; border-radius: 6px; padding: 6px 8px; color: #17283a; }
+.voice-mock-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.voice-mock-actions button { min-height: 30px; }
+#voice-mock-log { color: #506b7c; min-height: 1.2em; }
+.message.interrupted .bubble { box-shadow: inset 3px 0 0 #c47a4a; }
 
 @media (max-width: 760px) {
   .layout { grid-template-columns: 1fr; }
