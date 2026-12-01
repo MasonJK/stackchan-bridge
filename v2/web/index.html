@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StackChan V2.4-C.1</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/styles.css?v=2.4-c.1">
+  <link rel="stylesheet" href="/assets/styles.css?v=2.5-motion">
 </head>
 <body>
   <header class="top">
@@ -86,7 +86,7 @@
               <option value="">감정별 기본값</option>
               <option value="1000">1초</option>
               <option value="3000">3초</option>
-              <option value="8000">8초</option>
+              <option value="6500">6.5초</option>
               <option value="hold">계속 유지</option>
             </select>
           </label>
@@ -99,6 +99,34 @@
             <button class="quiet" id="emotion-neutral" type="button">중립으로</button>
           </div>
         </div>
+        <section class="motion-preview" id="motion-preview" aria-labelledby="motion-title">
+          <h2 id="motion-title">동작 미리 보기</h2>
+          <p>같은 시드면 같은 궤적이에요. 로봇 모형은 시뮬레이터 각도를 쓰고, 아래 궤적은 고른 프로필의 명령이에요. 하드웨어 안내는 측정된 실기 값이 아니에요.</p>
+          <div class="motion-fields">
+            <label for="motion-profile">프로필
+              <select id="motion-profile">
+                <option value="simulator">시뮬레이터 (±30° / ±19°)</option>
+                <option value="hardware">하드웨어 안내 (피치 5–85°)</option>
+              </select>
+            </label>
+            <label for="motion-activity">상태
+              <select id="motion-activity">
+                <option value="idle">대기</option>
+                <option value="listening">듣기</option>
+                <option value="thinking">생각</option>
+                <option value="speaking">말하기</option>
+              </select>
+            </label>
+            <label for="motion-seed">시드
+              <input id="motion-seed" type="number" min="0" max="99999" step="1" value="1">
+            </label>
+          </div>
+          <div class="emotion-actions">
+            <button class="quiet" id="motion-trace" type="button">궤적 그리기</button>
+          </div>
+          <p id="motion-readout" role="status">아직 궤적이 없어요.</p>
+          <svg id="motion-plot" viewBox="0 0 640 180" role="img" aria-label="요와 피치 궤적"></svg>
+        </section>
         <section class="jev-panel" id="jev-panel" aria-labelledby="jev-title">
           <h2 id="jev-title">JEV 비교</h2>
           <div id="jev-live-tools">
@@ -290,6 +318,6 @@
       <p class="voice-notice" id="voice-notice" hidden></p>
     </section>
   </main>
-  <script type="module" src="/assets/app.js?v=2.4-c.1"></script>
+  <script type="module" src="/assets/app.js?v=2.5-motion"></script>
 </body>
 </html>

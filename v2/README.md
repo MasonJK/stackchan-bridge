@@ -170,6 +170,23 @@ StackChan은 OpenAI에 한 번 요청해서 답변과 그 답변에 어울리는
 
 감정 동작은 브라우저 안에서 처리돼요. Windows나 Chrome에서 동작 줄이기를 사용하면 감정 표정은 표시되고 고개 움직임과 깜빡임은 줄이기 설정을 따릅니다.
 
+## 표정과 몸짓을 미리 보기
+
+대기 중에는 숨쉬듯 작게 흔들리고, 듣기·생각·말하기는 각각 다른 고개 동작이에요. 답의 감정 이름, 세기, 유지 시간은 예전과 같아요. 유지 시간은 최대 6500ms이고, 수동으로 **계속 유지**를 고르면 다음 감정까지 남아요. **감정 테스트 → 동작 미리 보기**에서 감정과 상태, 시드를 고른 뒤 **궤적 그리기**를 누르세요. 같은 시드는 같은 요·피치 궤적을 만들어요.
+
+프로필은 두 가지예요. **시뮬레이터**는 화면 각도이고 요 ±30°, 피치 ±19°예요. **하드웨어 안내**는 나중에 로봇 어댑터가 쓸 수 있는 명령 한계예요. 피치는 서보 안내 5–85° 안에 두고 가운데는 그 구간의 중간인 45°예요. 요는 화면 각도 ±20°로 더 좁혀 두었어요. 둘 다 한 프레임에 각도가 확 뛰지 않도록 각속도 한계가 있어요. 이 숫자는 이 저장소에서 정한 소프트웨어 안내이고, 실기에서 측정한 가동 범위나 속도가 아니에요. 로봇 모형은 항상 시뮬레이터 각도로 움직여요.
+
+모의 모드에서 보려면 저장소 루트의 PowerShell에서 실행하세요.
+
+```powershell
+$env:STACKCHAN_MOCK = "1"
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+[StackChan V2 열기](http://127.0.0.1:8766). **감정 테스트**를 열고 여섯 감정을 적용한 뒤, 듣기·생각·말하기도 궤적으로 확인하세요.
+
+시연 화면은 `docs/demo/`에 있어요. `idle.png`, `joy.png`, `curiosity.png`, `surprise.png`, `concern.png`, `calm.png`는 여섯 표정이고, `motion-trace-simulator.png`와 `motion-trace-hardware.png`는 궤적이에요. `gestures.webm`은 표정 전환과 두 프로필의 궤적을 이어서 보여요.
+
 ## JEV로 감정과 동작 비교하기
 
 실제 JEV를 쓰려면 `v2/.env`에 `OPENROUTER_API_KEY`를 추가하고 OpenAI 모드에서 V2를 다시 시작하세요. **감정 테스트 → JEV 사용**을 켜면 **Shadow**부터 시작해요. 모의 모드에서는 키 없이 두 모델의 고정 응답으로 화면과 조작을 확인할 수 있어요. [JEV 1.14](https://openrouter.ai/typesafe/jev-1.14)
@@ -223,7 +240,9 @@ GPT 고정 예시 비교는 한 번에 한 건씩 실행하며 기본 간격은 
 | `web/camera.js`, `web/camera-view.js` | 웹캠 흐름, 미리 보기, 약 8Hz 프레임 처리 |
 | `web/perception.js`, `web/gaze.js` | 정규화된 얼굴 위치, 대상 선택, 시선 각도와 보간 |
 | `web/vision.js` | 한 번 또는 메시지마다 사진 첨부, 현재 프레임을 JPEG로 압축 |
-| `web/emotion.js`, `web/emotion-view.js` | 감정 강도와 전환·유지·복귀 시간, 수동 패널 |
+| `web/emotion.js`, `web/emotion-view.js` | 감정 강도와 전환·유지·복귀 시간, 수동 패널. 유한한 유지 시간은 6500ms로 제한 |
+| `web/motion-frame.js`, `motion_frame.py` | 프레임마다 고개 명령을 계산하고 시뮬레이터·하드웨어 안내 한계로 한 번만 제한 |
+| `web/motion-preview.js` | 감정·상태·시드별 요·피치 궤적 |
 | `jev.py`, `web/jev-view.js`, `web/jev-benchmark.js` | JEV 요청과 검증, 실행 모드, 고정 예시 평가와 재생 |
 | `jev_policy.py`, `jev_experiment.py`, `web/experiment-*.js` | 세 정책과 분리 비교, 고정 재생, 기술 통계 및 블라인드 평가 |
 | `web/expression.js`, `web/motion.js` | 표정 보간과 깜빡임, 감정 몸짓과 시선의 합성 |
@@ -250,5 +269,5 @@ V2가 8766 포트를 사용 중이면 서버를 종료한 뒤 실행하세요. �
 ```powershell
 .\v2\.venv\Scripts\python.exe -m pip install pytest "playwright>=1.62,<2"
 .\v2\.venv\Scripts\python.exe -m playwright install --no-shell chromium
-.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/persona_api.py v2/tests/jev_api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py v2/tests/browser_jev.py v2/tests/browser_persona.py
+.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/persona_api.py v2/tests/jev_api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py v2/tests/browser_motion.py v2/tests/browser_jev.py v2/tests/browser_persona.py v2/tests/test_motion_frame.py
 ```

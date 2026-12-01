@@ -1,4 +1,4 @@
-import {BehaviorRenderer} from './behavior.js?v=2.4-c';
+import {BehaviorRenderer} from './behavior.js?v=2.5-motion';
 import {attachCameraControls} from './camera-view.js?v=2.4-b2';
 import {Conversation} from './conversation.js?v=2.4-c.1';
 import {attachEmotionControls} from './emotion-view.js?v=2.4-b2';
@@ -6,6 +6,7 @@ import {Interaction} from './interaction.js';
 import {attachBenchmark} from './jev-benchmark.js';
 import {attachJevControls} from './jev-view.js';
 import {LocalKoreanSpeech} from './local-korean-speech.js';
+import {attachMotionPreview} from './motion-preview.js?v=2.5-motion';
 import {attachOpenAIDiagnostics} from './openai-diagnostics.js';
 import {attachPersonaCheck} from './persona-view.js?v=2.4-c.1';
 import {RecognitionOptions} from './recognition-options.js';
@@ -27,6 +28,7 @@ const openaiDiagnostics = attachOpenAIDiagnostics(byId('openai-diagnostics'));
 const personaCheck = attachPersonaCheck(byId('persona-check'));
 const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
+attachMotionPreview(byId('motion-preview'), renderer);
 const emotionControls = attachEmotionControls(byId('emotion-playground'), renderer, () => jev.manual());
 const benchmark = attachBenchmark(byId('jev-panel'), renderer, () => interaction.busy,
   (kind, behavior) => jev.replayed(kind, behavior), result => jev.showBenchmark(result), () => jev.stop());
