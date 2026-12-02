@@ -71,9 +71,79 @@ V1도 쓰려면 별도의 PowerShell 창에서 기존 명령을 실행하세요.
 .\v2\.venv\Scripts\python.exe -m v2
 ```
 
-두 번째 명령은 Whisper 모델을 한 번 다운로드해요. 모델은 약 150MB이며, PC의 CPU로 인식해요. 초기 설치를 끝낸 뒤 시뮬레이터를 새로고침하고 **마이크 언어 → 한국어**를 선택하세요. **PC에서 한국어 받아쓰기 사용 중**이 보이면, **눌러서 말하기**를 누르고 마이크가 열린 뒤 말한 다음 버튼을 놓으세요. 한 번에 최대 20초를 녹음해요. [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
+두 번째 명령은 기본 Whisper 모델 `base`를 한 번 다운로드해요. 모델은 약 150MB이며, 기본 장치는 CPU, 연산은 `int8`이에요. 초기 설치를 끝낸 뒤 시뮬레이터를 새로고침하고 **마이크 언어 → 한국어**를 선택하세요. **PC에서 한국어 받아쓰기 사용 중**이 보이면, **눌러서 말하기**를 누르고 마이크가 열린 뒤 말한 다음 버튼을 놓으세요. 한 번에 최대 20초를 녹음해요. [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
 
-녹음은 `127.0.0.1`의 V2 서버에서 메모리로 받아 처리해요. 입력창의 변환된 문장을 전송하면 기존 대화 모델이 답변을 만들어요. 영어는 Chrome의 음성 인식으로 처리합니다.
+녹음은 `127.0.0.1`의 V2 서버에서 메모리로 받아 처리해요. 파일로 저장하지 않아요. 입력창의 변환된 문장을 전송하면 기존 대화 모델이 답변을 만들어요. 영어는 Chrome의 음성 인식으로 처리합니다.
+
+**한국어 받아쓰기 설정**에서 모델, 장치, 연산, 한국어 고정, 첫 힌트, 빔 크기, VAD를 바꿀 수 있어요. 같은 값은 환경 변수로도 지정해요. 화면에서 바꾼 값은 서버를 끄면 사라지고, 다음 시작은 환경 변수를 따라요. 기본값은 이전과 같아요.
+
+| 환경 변수 | 기본값 | 의미 |
+| --- | --- | --- |
+| `STACKCHAN_STT_MODEL` | `base` | `tiny`, `base`, `small`, `medium`, `large-v2`, `large-v3`, `large-v3-turbo` |
+| `STACKCHAN_STT_DEVICE` | `cpu` | `cpu` 또는 `cuda` |
+| `STACKCHAN_STT_COMPUTE` | `int8` | `int8`, `int8_float16`, `float16`, `float32` |
+| `STACKCHAN_STT_LANGUAGE` | `ko` | `ko`면 언어를 한국어로 고정. `auto`면 자동 감지 |
+| `STACKCHAN_STT_PROMPT` | 비움 | 첫 힌트. 비어 있으면 넣지 않음 |
+| `STACKCHAN_STT_BEAM` | `3` | 1부터 10 |
+| `STACKCHAN_STT_VAD` | `1` | 음성 구간 필터 |
+
+언어 고정, 첫 힌트, 빔, VAD는 설정일 뿐이에요. 아래 합성 음성 비교에 이 옵션은 들어 있지 않아요.
+
+합성 한국어 음성을 CPU로 받아썼을 때 오류는 `base` 3.4%, `small` 6.1%, `medium` 4.7%, `large-v3` 5.2%였어요. 더 큰 모델이 더 정확하다고 말하지 않아요. 이 숫자는 합성 음성과 CPU만의 결과이고, 실제 마이크나 GPU에서 재지 않았어요. 모델은 사용자가 실제 마이크 녹음으로 고르세요. 첫 도구는 화면의 **말 한 번의 시간**이에요. 말 끝에서 받아쓰기까지가 그 모델의 지연이고, 문장이 맞는지는 녹음을 들어 판단하세요.
+
+모델을 바꾼 뒤에는 서버를 끄고 `python -m v2.local_stt`를 다시 실행해 그 모델을 받으세요. CUDA를 골랐는데 사용할 수 없으면 화면과 인식 오류에 안내가 나와요. CPU로 자동으로 바꾸지 않아요. GPU 없이 쓰려면 `STACKCHAN_STT_DEVICE=cpu`와 `STACKCHAN_STT_COMPUTE=int8`로 다시 시작하세요.
+
+### RTX 3060 12GB에서 CUDA로 준비하기
+
+`large-v3`와 `float16`은 12GB 안에 가중치가 들어가는 크기예요. 정확도 추천이 아니에요. 위 합성 음성에서는 `base`의 오류가 더 작았고, 3060의 속도와 실제 마이크 정확도는 재지 않았어요. CUDA가 켜지는지만 보려면 `base`로 시작하고, 다른 크기는 말한 뒤 **말 한 번의 시간**과 받아쓴 문장으로 비교하세요.
+
+faster-whisper의 GPU 실행은 CUDA 12용 cuBLAS와 cuDNN 9가 필요해요. CUDA 13 툴킷만 설치되어 있어도 `cublas64_12.dll`을 대신하지 못해요. 아래 휠은 약 1.3GB예요. 저장소 루트의 PowerShell에서 실행하세요.
+
+```powershell
+python -m venv .\v2\.venv
+.\v2\.venv\Scripts\python.exe -m pip install -r .\v2\requirements.txt
+.\v2\.venv\Scripts\python.exe -m pip install -r .\v2\requirements-korean.txt
+.\v2\.venv\Scripts\python.exe -m pip install -r .\v2\requirements-korean-cuda.txt
+$env:STACKCHAN_STT_DEVICE = "cuda"
+$env:STACKCHAN_STT_COMPUTE = "float16"
+$env:STACKCHAN_STT_MODEL = "base"
+$env:STACKCHAN_MOCK = "1"
+.\v2\.venv\Scripts\python.exe -m v2.local_stt
+.\v2\.venv\Scripts\python.exe -c "import ctranslate2; print(ctranslate2.get_cuda_device_count())"
+nvidia-smi
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+`get_cuda_device_count()`가 1 이상이고, 받아쓰기 중에 `nvidia-smi`의 파이썬 프로세스가 GPU 메모리를 쓰면 CUDA를 탄 거예요. 0이거나 DLL을 찾지 못하면 서버가 CPU로 넘어가지 않고 CUDA 오류를 보여요. 가상환경의 DLL을 프로세스 PATH에 넣은 뒤 같은 확인을 다시 하세요. 서버도 CUDA 장치를 고른 경우 이 경로를 먼저 넣어요.
+
+```powershell
+$env:PATH = @(
+  ".\v2\.venv\Lib\site-packages\nvidia\cublas\bin",
+  ".\v2\.venv\Lib\site-packages\nvidia\cudnn\bin",
+  ".\v2\.venv\Lib\site-packages\nvidia\cuda_nvrtc\bin",
+  $env:PATH
+) -join ";"
+.\v2\.venv\Scripts\python.exe -c "import ctranslate2; print(ctranslate2.get_cuda_device_count())"
+```
+
+### 말 한 번의 시간
+
+말을 한 번 끝내면 **말 한 번의 시간**에 네 칸이 나와요. 말 끝에서 받아쓰기까지, `/api/reply` 요청 시간, 답을 받은 뒤 음성 재생이 시작될 때까지, 그리고 말 끝에서 음성 시작까지의 합계예요. 최근 다섯 번이 남고, 이 탭의 메모리에만 있어요. 오디오는 저장하지 않아요. 모의 목소리도 같은 칸을 써요. 모의 입력은 말 끝과 문장이 한 사건이라 받아쓰기가 0ms예요. 그 0ms는 측정된 인식 시간이 아니에요.
+
+입력창에서 고친 뒤 보내면 그 대기 시간도 합계에 들어가요. 합계는 네 칸을 더한 값이 아닐 수 있어요.
+
+### 다른 PC로 받아쓰기
+
+선택 사항이에요. 기본 백엔드는 `local`이고 주소 기본값은 `127.0.0.1`이라, 아무것도 바꾸지 않으면 이전과 같이 이 PC만 써요. 루프백이 아닌 주소는 `STACKCHAN_STT_ALLOW_REMOTE=1`과 토큰이 있을 때만 저장돼요. 공개 주소로는 보내지 않아요. 참고 서버와 보안 메모는 [다른 PC의 Whisper](../docs/stt-remote.md)에 있어요. 녹음은 저장하지 않고, 리다이렉트도 따라가지 않아요.
+
+## 직접 확인할 것
+
+아래는 이 환경에서 재지 않았어요. 시뮬레이터의 모의 시간과 CUDA 오류 문구만 자동 테스트로 확인해요.
+
+1. 실제 마이크로 같은 한국어를 몇 모델로 말해 문장을 비교하세요. 합성 음성 CPU 오류(base 3.4%, small 6.1%, medium 4.7%, large-v3 5.2%)는 더 큰 모델이 더 정확하다는 증거가 아니에요. 빔, VAD, 첫 힌트, 언어 고정은 그 비교에 없어요.
+2. **말 한 번의 시간**을 먼저 보세요. 말 끝 → 받아쓰기, `/api/reply`, 답 수신 → 음성 시작, 합계가 나와요. 모의 모드의 받아쓰기 0ms와 답변 시간은 이 PC의 GPU 속도가 아니에요.
+3. CUDA를 켜면 `get_cuda_device_count()`와 `nvidia-smi`로 GPU를 쓰는지 보세요. 3060에서의 지연은 측정하지 않았어요.
+4. 다른 PC의 서버를 쓸 때만, 그 PC에서 루프백으로 먼저 켜고, LAN이 필요하면 사설 주소와 토큰과 `--allow-lan`을 쓰세요. 공개 포트로 열지 마세요.
 
 ## 대화하기
 
@@ -280,7 +350,9 @@ GPT 고정 예시 비교는 한 번에 한 건씩 실행하며 기본 간격은 
 | `web/voice-mock.js` | 모의 모드의 대본 음성. 마이크와 오디오 저장 없음 |
 | `web/speech.js` | Web Speech API 음성 인식과 SpeechSynthesis 재생 |
 | `web/recognition-options.js` | 기기 내 음성 인식 지원 확인, 언어 팩 설치와 전환 |
-| `local_stt.py`, `web/local-korean-speech.js` | 선택적 한국어 녹음과 로컬 Whisper 인식 |
+| `local_stt.py`, `stt_config.py`, `web/local-korean-speech.js`, `web/stt-settings.js` | 선택적 한국어 녹음, 모델·장치 설정, CUDA가 없을 때의 오류 |
+| `stt_remote.py`, `stt_server.py` | 선택적 원격 받아쓰기와 참고 서버. 기본은 로컬, 녹음은 저장하지 않음 |
+| `web/voice-timing.js` | 말 한 번의 시간. 최근 다섯 번, 탭 메모리, 오디오 없음 |
 | `web/camera.js`, `web/camera-view.js` | 웹캠 흐름, 미리 보기, 약 8Hz 프레임 처리 |
 | `web/perception.js`, `web/gaze.js` | 정규화된 얼굴 위치, 대상 선택, 시선 각도와 보간 |
 | `web/vision.js` | 한 번 또는 메시지마다 사진 첨부, 현재 프레임을 JPEG로 압축 |
@@ -313,5 +385,5 @@ V2가 8766 포트를 사용 중이면 서버를 종료한 뒤 실행하세요. �
 ```powershell
 .\v2\.venv\Scripts\python.exe -m pip install pytest "playwright>=1.62,<2"
 .\v2\.venv\Scripts\python.exe -m playwright install --no-shell chromium
-.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/persona_api.py v2/tests/jev_api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py v2/tests/browser_motion.py v2/tests/browser_jev.py v2/tests/browser_persona.py v2/tests/test_motion_frame.py v2/tests/test_turn.py v2/tests/browser_turn.py
+.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/persona_api.py v2/tests/jev_api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py v2/tests/browser_motion.py v2/tests/browser_jev.py v2/tests/browser_persona.py v2/tests/test_motion_frame.py v2/tests/test_turn.py v2/tests/browser_turn.py v2/tests/test_stt.py v2/tests/browser_voice_timing.py
 ```

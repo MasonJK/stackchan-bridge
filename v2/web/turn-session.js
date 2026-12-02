@@ -5,7 +5,7 @@ import {heardReply, step, initialTurn} from './turn.js?v=2.6-turn';
 export function createTurnSession(deps) {
   const {
     interaction, conversation, speech, koreanSpeech, recognitionOptions, vision, jev, voicePicker,
-    openaiDiagnostics, input, autoSend, tts, language, activity, useKorean, updateControls, now,
+    openaiDiagnostics, input, autoSend, tts, language, activity, useKorean, updateControls, now, timing,
   } = deps;
 
   let state = initialTurn(0);
@@ -29,10 +29,30 @@ export function createTurnSession(deps) {
     if (trace.length > 48) trace.shift();
   }
 
+  function observe(event, before, at) {
+    if (!timing) return;
+    if (event.type === 'listen') timing.apply({type: 'listen', at});
+    if ((event.type === 'speech_end' || event.type === 'release') && (before === 'listening' || before === 'interrupted')) {
+      timing.apply({type: 'speech_end', at});
+    }
+    if (event.type === 'final' && (before === 'listening' || before === 'interrupted')) {
+      timing.apply({type: 'transcript', at, text: event.text || '', inferenceMs: event.inferenceMs});
+    } else if (event.type === 'final' && event.autoSend && (before === 'speaking' || before === 'thinking')) {
+      timing.apply({type: 'listen', at});
+      timing.apply({type: 'transcript', at, text: event.text || '', inferenceMs: event.inferenceMs});
+    }
+    if (event.type === 'tts_start') timing.apply({type: 'speech_start', at});
+    if (event.type === 'reply' && event.voice === false) timing.apply({type: 'speech_skipped', at});
+    if (event.type === 'stop' || event.type === 'clear') timing.apply({type: 'drop', at});
+  }
+
   function dispatch(event) {
     if (Object.hasOwn(event, 'mock')) mocked = Boolean(event.mock);
+    const before = state.phase;
+    const at = now();
     const result = step(state, event, clock());
     state = result.state;
+    observe(event, before, at);
     for (const effect of result.effects) apply(effect);
     reflect();
     arm();
@@ -72,6 +92,7 @@ export function createTurnSession(deps) {
         operation = null;
         break;
       case 'fail': {
+        timing?.apply({type: 'fail', at: now()});
         jev.stop();
         const current = operation;
         operation = null;
@@ -183,6 +204,7 @@ export function createTurnSession(deps) {
       dispatch({
         type: 'final', text: transcript, userTurn: true, level: 1, mock: false,
         autoSend: autoSend.checked, voice: tts.checked && speech.canSpeak,
+        inferenceMs: recognizer.lastInferenceMs,
       });
     }).catch(error => {
       if (!interaction.isCurrent(current) || error?.name === 'AbortError') return;
@@ -208,7 +230,9 @@ export function createTurnSession(deps) {
         activity.textContent = '사진과 함께 답변을 만드는 중';
       }
       current.signal.throwIfAborted();
+      timing?.apply({type: 'reply_start', at: now()});
       const result = await conversation.send(content, current.signal, image);
+      if (interaction.isCurrent(current)) timing?.apply({type: 'reply_end', at: now()});
       const reply = typeof result === 'string' ? {text: result} : result;
       if (!interaction.isCurrent(current)) {
         if (conversation.claimOpenReply()) conversation.markPartial(heardReply(reply.text, 0, false));
