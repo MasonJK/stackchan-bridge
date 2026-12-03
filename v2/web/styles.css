@@ -41,13 +41,71 @@ h1 { display: flex; align-items: center; gap: 9px; font-size: clamp(1.25rem, 2.5
   background: radial-gradient(circle, #58758a 1px, transparent 1px) 0 0 / 23px 23px;
   mask-image: radial-gradient(ellipse, transparent 25%, black);
 }
-.bot { width: min(100%, 342px); height: auto; overflow: visible; }
+.bot { width: min(100%, 378px); container-type: inline-size; }
+.robot-scene {
+  /* One model unit on a 320-unit-wide stage. */
+  --u: .3125cqw;
+  position: relative;
+  aspect-ratio: 320 / 294;
+  perspective: calc(640 * var(--u));
+  perspective-origin: 50% 46%;
+}
+.robot-model, .gaze-head, .head, .robot-part { position: absolute; transform-style: preserve-3d; }
+.robot-model { inset: 0; transform: rotateX(-11deg); }
+.robot-shadow {
+  position: absolute; left: 14%; right: 14%; bottom: 4%; height: 13%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #081522de 5%, #0b1b2d8a 39%, transparent 72%);
+}
 .gaze-head {
-  transform-origin: 160px 208px;
-  transform: perspective(600px) rotateY(var(--gaze-yaw, 0deg)) rotateX(var(--gaze-pitch, 0deg));
+  left: 50%; top: calc(204 * var(--u)); width: 0; height: 0;
+  transform: rotateY(var(--gaze-yaw, 0deg)) rotateX(var(--gaze-pitch, 0deg));
   transition: transform .16s ease-out;
 }
-.head { transform-origin: 160px 208px; transition: transform .26s ease-out; }
+.head { inset: 0; transition: transform .26s ease-out; }
+.robot-part { width: 0; height: 0; }
+.head-shell {
+  top: calc(-72 * var(--u)); left: 0;
+  --shell-hue: 208;
+  --shell-tone: 68%;
+}
+.neck-shell { left: 50%; top: calc(217 * var(--u)); --shell-hue: 207; --shell-tone: 45%; }
+.base-shell { left: 50%; top: calc(243 * var(--u)); --shell-hue: 211; --shell-tone: 67%; }
+.shell-cap, .shell-side { position: absolute; left: 0; top: 0; backface-visibility: hidden; }
+.shell-side {
+  background: hsl(var(--shell-hue) 23% calc(var(--shell-tone) + var(--tone-offset)));
+}
+.shell-front {
+  background: linear-gradient(148deg, #f4f8fa 6%, #dae4ec 54%, #a9bacb);
+  box-shadow: inset 0 0 0 calc(1 * var(--u)) #f2f7fb9c;
+}
+.shell-back { background: hsl(var(--shell-hue) 22% calc(var(--shell-tone) - 10%)); }
+.shell-vents::after {
+  content: "";
+  position: absolute; inset: 32% 34% 45%;
+  border-radius: calc(2 * var(--u));
+  background: repeating-linear-gradient(90deg, #304759 0 calc(2 * var(--u)), transparent calc(2 * var(--u)) calc(5 * var(--u)));
+  opacity: .7;
+}
+.base-shell .shell-front { background: linear-gradient(#c9d7e2, #97adbf 75%, #758fa4); }
+.neck-shell .shell-front { background: linear-gradient(#849fb6, #4d647b); }
+.base-light {
+  position: absolute; width: calc(18 * var(--u)); height: calc(3 * var(--u));
+  left: 50%; top: 53%; transform: translate(-50%, -50%); border-radius: 99px;
+  background: var(--accent); box-shadow: 0 0 calc(6 * var(--u)) var(--accent);
+}
+.screen-bezel {
+  position: absolute; inset: 7% 4.8%;
+  padding: calc(5 * var(--u));
+  border-radius: calc(25 * var(--u));
+  background: linear-gradient(145deg, #172c3a, #2b4553 64%, #456170);
+  box-shadow: 0 calc(1 * var(--u)) calc(1.5 * var(--u)) #fff9;
+}
+.robot-screen {
+  display: block; width: 100%; height: 100%;
+  border-radius: calc(20 * var(--u));
+  background: radial-gradient(ellipse at 33% 14%, #caf1ea, #93d9d6 61%, #6ebebf);
+}
 .features { fill: #183647; }
 .cheek { fill: #68b9bb; opacity: .6; }
 .closed-eyes, .mouth, .talk { opacity: 0; }
@@ -92,7 +150,7 @@ h1 { display: flex; align-items: center; gap: 9px; font-size: clamp(1.25rem, 2.5
 @keyframes blink { 0%, 88%, 94%, 100% { opacity: 1; } 90%, 92% { opacity: 0; } }
 @keyframes blink-line { 0%, 88%, 94%, 100% { opacity: 0; } 90%, 92% { opacity: 1; } }
 @keyframes ponder { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(6deg) translateY(-3px); } }
-@keyframes talk-head { 0%, 100% { transform: rotate(-1deg); } 50% { transform: rotate(2deg) translateY(3px); } }
+@keyframes talk-head { 0%, 100% { transform: rotateX(2deg) rotateZ(-1deg); } 50% { transform: rotateX(-4deg) rotateZ(2deg); } }
 @keyframes talk-mouth { from { transform: scaleY(.35) scaleX(.82); } to { transform: scaleY(1) scaleX(1.06); } }
 
 .chat { display: flex; flex-direction: column; overflow: hidden; background: #fff; border: 1px solid #d9e3e8; }
@@ -147,7 +205,7 @@ textarea { display: block; width: 100%; min-height: 58px; max-height: 180px; res
 @media (max-width: 760px) {
   .layout { grid-template-columns: 1fr; }
   .stage { min-height: 240px; }
-  .bot { width: min(100%, 230px); }
+  .bot { width: min(100%, 252px); }
   .chat { min-height: 450px; }
   .messages { height: 320px; }
 }

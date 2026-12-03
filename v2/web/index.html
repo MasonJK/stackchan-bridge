@@ -15,39 +15,41 @@
   <main class="layout">
     <section class="stage" id="robot" data-behavior="idle" aria-label="StackChan 시뮬레이터">
       <div class="stage-grid">
-        <svg class="bot" viewBox="0 0 320 294" role="img" aria-label="상태에 따라 표정이 바뀌는 스택찬">
-          <defs>
-            <linearGradient id="shell" x2="1" y2="1" gradientUnits="objectBoundingBox">
-              <stop stop-color="#fcfeff"/><stop offset="1" stop-color="#a4b6c7"/>
-            </linearGradient>
-            <linearGradient id="face" x2="1" y2="1" gradientUnits="objectBoundingBox">
-              <stop stop-color="#bdeee9"/><stop offset="1" stop-color="#7bd3d3"/>
-            </linearGradient>
-          </defs>
-          <ellipse cx="160" cy="269" rx="125" ry="14" fill="#08182a" opacity=".68"/>
-          <path d="M91 246c0-22 15-39 36-39h66c21 0 36 17 36 39v8c0 8-6 13-13 13H104c-7 0-13-5-13-13z" fill="url(#shell)" stroke="#738ba1" stroke-width="4"/>
-          <rect x="142" y="198" width="36" height="43" rx="13" fill="#8096aa"/>
-          <rect x="142" y="249" width="36" height="4" rx="2" fill="#7795a6"/>
-          <circle cx="160" cy="251" r="3" fill="#72efe2"/>
-          <g class="gaze-head"><g class="head">
-            <path d="M43 110h-8c-8 0-13 6-13 14v32c0 8 5 13 13 13h8m234-59h8c8 0 13 6 13 14v32c0 8-5 13-13 13h-8" fill="#87a4b8" stroke="#b5c7d6" stroke-width="3"/>
-            <rect x="39" y="43" width="242" height="178" rx="49" fill="url(#shell)" stroke="#d4e1eb" stroke-width="4"/>
-            <rect x="53" y="56" width="214" height="151" rx="37" fill="#243d51"/>
-            <rect x="61" y="64" width="198" height="135" rx="31" fill="url(#face)"/>
-            <path d="M79 99q0-17 20-20h124" fill="none" stroke="#e1fffb" stroke-linecap="round" stroke-width="3" opacity=".55"/>
-            <g class="features">
-              <ellipse class="eye" cx="117" cy="123" rx="13" ry="20"/>
-              <ellipse class="eye" cx="203" cy="123" rx="13" ry="20"/>
-              <path class="closed-eyes" d="M103 126q14 11 28 0m58 0q14 11 28 0"/>
-              <ellipse class="cheek" cx="94" cy="151" rx="11" ry="5"/>
-              <ellipse class="cheek" cx="226" cy="151" rx="11" ry="5"/>
-              <path class="mouth smile" d="M142 155q18 16 36 0"/>
-              <path class="mouth focus" d="M151 159h18"/>
-              <path class="mouth confused" d="M147 163q9-13 16-5q4 4 10 0"/>
-              <ellipse class="talk" cx="160" cy="157" rx="13" ry="11"/>
-            </g>
-          </g></g>
-        </svg>
+        <div class="bot" role="img" aria-label="표정이 바뀌고 고개를 돌리는 3D 스택찬">
+          <div class="robot-scene" aria-hidden="true">
+            <div class="robot-shadow"></div>
+            <div class="robot-model">
+              <div class="robot-part base-shell">
+                <div class="shell-cap shell-front"><span class="base-light"></span></div>
+              </div>
+              <div class="robot-part neck-shell"></div>
+              <div class="gaze-head">
+                <div class="head">
+                  <div class="robot-part head-shell">
+                    <div class="shell-cap shell-front">
+                      <div class="screen-bezel">
+                        <svg class="robot-screen" viewBox="61 64 198 135" preserveAspectRatio="none">
+                          <path d="M76 98q0-19 23-21h47" fill="none" stroke="#ecfffc" stroke-linecap="round" stroke-width="3" opacity=".62"/>
+                          <g class="features">
+                            <ellipse class="eye" cx="117" cy="123" rx="13" ry="20"/>
+                            <ellipse class="eye" cx="203" cy="123" rx="13" ry="20"/>
+                            <path class="closed-eyes" d="M103 126q14 11 28 0m58 0q14 11 28 0"/>
+                            <ellipse class="cheek" cx="94" cy="151" rx="11" ry="5"/>
+                            <ellipse class="cheek" cx="226" cy="151" rx="11" ry="5"/>
+                            <path class="mouth smile" d="M142 155q18 16 36 0"/>
+                            <path class="mouth focus" d="M151 159h18"/>
+                            <path class="mouth confused" d="M147 163q9-13 16-5q4 4 10 0"/>
+                            <ellipse class="talk" cx="160" cy="157" rx="13" ry="11"/>
+                          </g>
+                        </svg>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="stage-status">
         <span id="state" class="state" role="status">IDLE</span>

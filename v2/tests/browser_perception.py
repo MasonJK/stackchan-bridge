@@ -250,3 +250,53 @@ def test_gaze_continues_through_voice_interaction_and_returns_to_neutral(page):
     page.evaluate("cameraFixture.faces = []")
     expect(camera_status).to_contain_text("얼굴을 찾는 중")
     page.wait_for_function("() => parseFloat(document.querySelector('#robot').style.getPropertyValue('--gaze-yaw')) === 0")
+
+
+def test_gaze_turns_the_3d_head_while_the_base_stays_fixed(page):
+    page.set_viewport_size({"width": 1200, "height": 900})
+    open_camera_simulator(page)
+    page.locator(".head").evaluate("head => { head.style.animation = 'none'; }")
+    pose = """() => {
+      const center = element => {
+        const bounds = element.getBoundingClientRect();
+        return {x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2};
+      };
+      const screen = center(document.querySelector('.robot-screen'));
+      const base = center(document.querySelector('.base-light'));
+      const visibleVents = Array.from(document.querySelectorAll('.head-shell .shell-vents'))
+        .map(vent => {
+          const {x, y} = center(vent);
+          return document.elementFromPoint(x, y) === vent ? x : null;
+        })
+        .filter(x => x !== null);
+      return {screen, base, visibleVents};
+    }"""
+
+    def move_face(x, y, condition):
+        page.evaluate("([x, y]) => Object.assign(cameraFixture.faces[0], {x, y})", [x, y])
+        page.wait_for_function(f"neutral => {{ const view = ({pose})(); return {condition}; }}", arg=neutral)
+        result = page.evaluate(pose)
+        assert result["base"] == pytest.approx(neutral["base"], abs=0.5)
+        return result
+
+    page.evaluate("Object.assign(cameraFixture.faces[0], {x: .5, y: .5})")
+    page.locator("#camera-start").click()
+    expect(page.locator("#camera-status")).to_contain_text("얼굴 추적 중")
+    neutral = page.evaluate(pose)
+    assert not neutral["visibleVents"]
+
+    right = move_face(.08, .5, "view.screen.x > neutral.screen.x + 6 && view.visibleVents.length === 1")
+    assert right["visibleVents"][0] < right["screen"]["x"]
+    left = move_face(.92, .5, "view.screen.x < neutral.screen.x - 6 && view.visibleVents.length === 1")
+    assert left["visibleVents"][0] > left["screen"]["x"]
+    move_face(.5, .08, "view.screen.y < neutral.screen.y - 5")
+    move_face(.5, .92, "view.screen.y > neutral.screen.y + 5")
+
+    page.locator("#camera-stop").click()
+    # Clicking the controls can scroll the page. Measure recentering relative to the base.
+    page.wait_for_function(f"""neutral => {{
+      const view = ({pose})();
+      return ['x', 'y'].every(axis => Math.abs(
+        (view.screen[axis] - view.base[axis]) - (neutral.screen[axis] - neutral.base[axis])
+      ) < .5);
+    }}""", arg=neutral)
