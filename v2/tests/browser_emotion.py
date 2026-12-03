@@ -50,7 +50,7 @@ def test_timeline_blends_sustains_expires_and_can_be_interrupted(page):
         kept, cancelStart, cancelling, neutral, supported, zero: mood.read(14700)};
     }""")
     assert result["initial"]["emotion"] == "neutral"
-    assert result["rising"] == pytest.approx([0, .125, .4, .8])
+    assert result["rising"] == pytest.approx([0, 0.0828125, 0.4, 0.8])
     assert result["hold"]["intensity"] == .8
     assert result["decay"]["intensity"] == pytest.approx(.4)
     assert result["expired"]["emotion"] == "neutral"
@@ -220,7 +220,7 @@ def send_text(page, text):
 
 def observe_cues(page):
     page.evaluate("""async () => {
-      const {BehaviorRenderer} = await import('/assets/behavior.js?v=2.4-b2');
+      const {BehaviorRenderer} = await import('/assets/behavior.js?v=2.5-motion');
       const setEmotion = BehaviorRenderer.prototype.setEmotion;
       window.observedCues = [];
       BehaviorRenderer.prototype.setEmotion = function(cue) {

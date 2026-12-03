@@ -4,6 +4,7 @@ const TRANSCRIPTION_TIMEOUT_MS = 30_000;
 
 export class LocalKoreanSpeech {
   ready = false;
+  lastInferenceMs = null;
 
   async check() {
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return;
@@ -59,7 +60,7 @@ export class LocalKoreanSpeech {
         onTranscribing();
       }
 
-      async function transcribe() {
+      const transcribe = async () => {
         beginTranscription();
         releaseMicrophone();
         try {
@@ -73,11 +74,12 @@ export class LocalKoreanSpeech {
           if (typeof data.text !== 'string' || !data.text.trim()) {
             throw new Error('한국어 문장을 인식하지 못했어요. 다시 말해 주세요.');
           }
+          this.lastInferenceMs = Number.isFinite(data.inferenceMs) ? data.inferenceMs : null;
           settle(null, data.text);
         } catch (error) {
           settle(error);
         }
-      }
+      };
 
       finish = () => {
         if (settled) return;

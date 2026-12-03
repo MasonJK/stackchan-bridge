@@ -293,10 +293,11 @@ def test_gaze_turns_the_3d_head_while_the_base_stays_fixed(page):
     move_face(.5, .92, "view.screen.y > neutral.screen.y + 5")
 
     page.locator("#camera-stop").click()
-    # Clicking the controls can scroll the page. Measure recentering relative to the base.
+    # Idle micro-motion keeps a small band around center. The looked-away pose is
+    # asserted above at more than 6px, so this still requires the head to return.
     page.wait_for_function(f"""neutral => {{
       const view = ({pose})();
       return ['x', 'y'].every(axis => Math.abs(
         (view.screen[axis] - view.base[axis]) - (neutral.screen[axis] - neutral.base[axis])
-      ) < .5);
+      ) < 4);
     }}""", arg=neutral)

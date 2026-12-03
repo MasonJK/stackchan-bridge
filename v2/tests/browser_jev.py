@@ -133,7 +133,7 @@ def test_shadow_events_are_opt_in_and_cooldown_blocks_a_second_event(page):
 def test_benchmark_replay_and_opt_in_export_contain_no_dialogue(page):
     open_simulator(page)
     enable_jev(page)
-    page.locator("#jev-benchmark summary").click()
+    page.locator("#jev-benchmark > summary").click()
     expect(page.locator("#jev-scenario option")).to_have_count(56)
     page.locator("#jev-scenario").select_option("multi-01")
     expect(page.locator("#jev-scenario-preview")).to_contain_text("오늘은 처음부터 끝까지 해냈어.")

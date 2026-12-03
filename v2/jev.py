@@ -8,15 +8,14 @@ from typing import Annotated, Literal, get_args
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .jev_policy import Behavior, Evidence, Unit, execution
 from .replies import Emotion
 
 MODEL = "typesafe/jev-1.14"
 ENDPOINT = "https://openrouter.ai/api/alpha/decisions"
 TIMEOUT = 3.5
 EVENT_COOLDOWN = 15
-Behavior = Literal["none", "nod", "head_tilt", "look_at_user", "small_reaction"]
 Event = Literal["reply", "person_detected", "person_left", "conversation_finished", "extended_idle"]
-Unit = Annotated[float, Field(ge=0, le=1)]
 Tokens = Annotated[int, Field(ge=0)]
 EMOTIONS = {
     "neutral": "An ordinary informative reply or ambiguous context.",
@@ -105,12 +104,6 @@ class Choice(ReplyField):
             raise ValueError("Choice disagrees with its probabilities")
         return self
 
-    @property
-    def trusted(self):
-        probability = self.probabilities.get(self.choice)
-        if self.confidence is None:
-            return probability is not None and probability >= .6
-        return self.confidence >= .55 and (probability is None or probability >= .35)
 
 
 class Score(ReplyField):
@@ -149,31 +142,13 @@ def normalize_decision(payload: dict, context: DecisionContext, latency_ms: int)
         "behavior": behavior.choice, "behaviorIntensity": behavior_score.score / 4,
         "durationMs": {"surprise": 1100, "concern": 3500, "calm": 3800}.get(emotion.choice, 2600),
     }
-    decision = prediction.copy()
-    adjustments = []
-    if not emotion.trusted:
-        decision.update(emotion="neutral", emotionIntensity=0)
-        adjustments.append("uncertain_emotion")
-    if emotion_score.confidence is not None and emotion_score.confidence < .55:
-        decision["emotionIntensity"] = min(decision["emotionIntensity"], .35)
-        adjustments.append("uncertain_intensity")
-    if (not behavior.trusted or not emotion.trusted
-        or (decision["behavior"] == "small_reaction" and decision["emotion"] not in ("joy", "surprise"))
-        or (decision["behavior"] == "look_at_user" and not context.faceDetected)):
-        if decision["behavior"] != "none":
-            adjustments.append("gesture_suppressed")
-        decision["behavior"] = "none"
-    if reaction is not None and reaction.noul < .75:
-        decision.update(emotion="neutral", emotionIntensity=0, behavior="none")
-        adjustments.append("event_suppressed")
-    strength_cap = .35 if behavior_score.confidence is not None and behavior_score.confidence < .55 else .8
-    decision["behaviorIntensity"] = 0 if decision["behavior"] == "none" else min(decision["behaviorIntensity"], strength_cap)
-    return {
-        "prediction": prediction, "decision": decision, "adjustments": adjustments,
-        "confidence": {"emotion": emotion.confidence, "behavior": behavior.confidence},
-        "probabilities": {"emotion": emotion.probabilities, "behavior": behavior.probabilities},
-        "reactionProbability": reaction.noul if reaction else None, "latencyMs": latency_ms, "usage": usage,
-    }
+    evidence = Evidence(
+        prediction=prediction, confidence={"emotion": emotion.confidence, "behavior": behavior.confidence},
+        probabilities={"emotion": emotion.probabilities, "behavior": behavior.probabilities},
+        scoreConfidence={"emotion": emotion_score.confidence, "behavior": behavior_score.confidence},
+        faceDetected=context.faceDetected, reactionProbability=reaction.noul if reaction else None,
+    )
+    return {**evidence.model_dump(), **execution(evidence, "strict"), "latencyMs": latency_ms, "usage": usage}
 
 
 class JevDecisionProvider:

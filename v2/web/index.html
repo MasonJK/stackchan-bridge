@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>StackChan V2.4-B2</title>
+  <title>StackChan V2.4-C.1</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/styles.css?v=2.4-b2">
+  <link rel="stylesheet" href="/assets/styles.css?v=2.7-stt">
 </head>
 <body>
   <header class="top">
-    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2.4-B2</span></h1>
+    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2.4-C.1</span></h1>
     <div id="model" class="model" aria-live="polite">모델 연결 확인 중</div>
   </header>
   <main class="layout">
@@ -86,7 +86,7 @@
               <option value="">감정별 기본값</option>
               <option value="1000">1초</option>
               <option value="3000">3초</option>
-              <option value="8000">8초</option>
+              <option value="6500">6.5초</option>
               <option value="hold">계속 유지</option>
             </select>
           </label>
@@ -99,8 +99,37 @@
             <button class="quiet" id="emotion-neutral" type="button">중립으로</button>
           </div>
         </div>
+        <section class="motion-preview" id="motion-preview" aria-labelledby="motion-title">
+          <h2 id="motion-title">동작 미리 보기</h2>
+          <p>같은 시드면 같은 궤적이에요. 로봇 모형은 시뮬레이터 각도를 쓰고, 아래 궤적은 고른 프로필의 명령이에요. 하드웨어 안내는 측정된 실기 값이 아니에요.</p>
+          <div class="motion-fields">
+            <label for="motion-profile">프로필
+              <select id="motion-profile">
+                <option value="simulator">시뮬레이터 (±30° / ±19°)</option>
+                <option value="hardware">하드웨어 안내 (피치 5–85°)</option>
+              </select>
+            </label>
+            <label for="motion-activity">상태
+              <select id="motion-activity">
+                <option value="idle">대기</option>
+                <option value="listening">듣기</option>
+                <option value="thinking">생각</option>
+                <option value="speaking">말하기</option>
+              </select>
+            </label>
+            <label for="motion-seed">시드
+              <input id="motion-seed" type="number" min="0" max="99999" step="1" value="1">
+            </label>
+          </div>
+          <div class="emotion-actions">
+            <button class="quiet" id="motion-trace" type="button">궤적 그리기</button>
+          </div>
+          <p id="motion-readout" role="status">아직 궤적이 없어요.</p>
+          <svg id="motion-plot" viewBox="0 0 640 180" role="img" aria-label="요와 피치 궤적"></svg>
+        </section>
         <section class="jev-panel" id="jev-panel" aria-labelledby="jev-title">
           <h2 id="jev-title">JEV 비교</h2>
+          <div id="jev-live-tools">
           <label><input id="jev-enable" type="checkbox" disabled> JEV 사용</label>
           <span id="jev-availability">연결 확인 중</span>
           <p>JEV를 켜면 최근 대화와 얼굴 감지 여부를 OpenRouter에 보냅니다.</p>
@@ -128,8 +157,10 @@
             <button type="button" id="jev-export" class="quiet" disabled>JSON 내보내기</button>
             <span id="jev-log-status">0건</span>
           </div>
+          </div>
           <details id="jev-benchmark">
             <summary>고정 예시 평가</summary>
+            <div id="jev-benchmark-tools">
             <p>예시마다 GPT와 JEV를 한 번씩 호출해요.</p>
             <label for="jev-scenario">예시 <select id="jev-scenario"></select></label>
             <label>재생용 JSON 불러오기 <input id="jev-import" type="file" accept=".json,application/json"></label>
@@ -142,6 +173,67 @@
               <button type="button" id="jev-replay-jev" class="quiet" disabled>JEV 재생</button>
             </div>
             <p id="jev-benchmark-status" role="status"></p>
+            </div>
+            <section class="experiment" id="jev-experiment" aria-labelledby="exp-title">
+              <h2 id="exp-title">불확실성 억제 실험</h2>
+              <div id="exp-developer">
+                <p>저장한 예측을 불러오거나, JEV로 예시별 예측 56건을 수집할 수 있어요.</p>
+                <div class="jev-actions">
+                  <button type="button" id="exp-capture" class="quiet" disabled>JEV 예측 56건 수집</button>
+                  <button type="button" id="exp-prepare" class="quiet" disabled>실험 조건 준비</button>
+                </div>
+                <p id="exp-status" role="status"></p>
+                <label>비교 범위
+                  <select id="exp-scope">
+                    <option value="gesture">동작만 비교</option>
+                    <option value="emotion">감정만 비교</option>
+                    <option value="joint">감정과 동작 비교</option>
+                  </select>
+                </label>
+                <pre id="exp-decisions"></pre>
+                <div class="jev-actions">
+                  <button type="button" class="quiet" data-policy="strict" disabled>Strict 재생</button>
+                  <button type="button" class="quiet" data-policy="soft" disabled>Soft 재생</button>
+                  <button type="button" class="quiet" data-policy="raw" disabled>Raw 재생</button>
+                  <button type="button" id="exp-start" class="quiet" disabled>블라인드 평가 시작</button>
+                </div>
+                <details class="experiment-summary">
+                  <summary>실험 요약</summary>
+                  <pre id="exp-summary"></pre>
+                </details>
+                <div class="jev-actions">
+                  <button type="button" id="exp-json" class="quiet" disabled>실험 JSON</button>
+                  <button type="button" id="exp-csv" class="quiet" disabled>실험 CSV</button>
+                </div>
+              </div>
+              <div id="exp-blind" hidden>
+                <label>평가 예시 <select id="exp-trial"></select></label>
+                <pre class="fixed-dialogue" id="exp-dialogue"></pre>
+                <p id="exp-next" role="status"></p>
+                <div class="jev-actions">
+                  <button type="button" class="quiet" data-condition="A">A 재생</button>
+                  <button type="button" class="quiet" data-condition="B">B 재생</button>
+                  <button type="button" class="quiet" data-condition="C">C 재생</button>
+                </div>
+                <p id="exp-ratings" role="status"></p>
+                <form id="exp-rating-form" hidden>
+                  <p>1점은 낮음, 5점은 높음을 뜻해요.</p>
+                  <label>자연스러움 <select data-rating="naturalness" required></select></label>
+                  <label>생동감 <select data-rating="liveliness" required></select></label>
+                  <label>대화와의 어울림 <select data-rating="appropriateness" required></select></label>
+                  <label>동작이 주의를 끄는 정도 <select data-rating="distraction" required></select></label>
+                  <button type="submit" class="quiet">점수 저장</button>
+                </form>
+                <label>평소에 곁에 두고 싶은 버전
+                  <select id="exp-preference" disabled>
+                    <option value="">선택</option>
+                    <option value="A">A</option><option value="B">B</option><option value="C">C</option>
+                    <option value="none">선호 없음</option>
+                  </select>
+                </label>
+                <button type="button" id="exp-exit" class="quiet">평가 마치기</button>
+              </div>
+            </section>
           </details>
         </section>
       </details>
@@ -152,6 +244,13 @@
         <h2 id="chat-title">대화</h2>
         <button id="clear" class="quiet" type="button" disabled>대화 지우기</button>
       </div>
+      <details id="persona-check" class="persona-check">
+        <summary>페르소나 점검</summary>
+        <p>고정 시나리오로 언어, 문장 수, 지문, 이모지, 없는 능력, 카메라, 감정 단서를 검사해요. 결과는 이 화면에만 보여요.</p>
+        <button id="persona-run" class="quiet" type="button">점검 실행</button>
+        <p id="persona-status" role="status"></p>
+        <div id="persona-report"></div>
+      </details>
       <div id="messages" class="messages" role="region" aria-label="대화 기록" tabindex="0">
         <div class="welcome" id="welcome">
           <strong>안녕하세요, 스택찬이에요.</strong>
@@ -160,6 +259,12 @@
       </div>
       <div id="announcer" class="sr-only" aria-live="polite"></div>
       <div id="error" class="error" role="alert" hidden></div>
+      <details id="openai-diagnostics" class="openai-diagnostics">
+        <summary>OpenAI 진단</summary>
+        <p id="openai-diagnostic-status" role="status"></p>
+        <button id="openai-probe" class="quiet" type="button" disabled>텍스트 요청 1회</button>
+        <pre id="openai-diagnostic-details" hidden></pre>
+      </details>
       <form id="composer">
         <label class="sr-only" for="input">메시지</label>
         <textarea id="input" rows="2" maxlength="4000" placeholder="스택찬에게 메시지 보내기" autocomplete="off"></textarea>
@@ -197,6 +302,53 @@
         <button id="recognition-mode" class="quiet" type="button" hidden></button>
       </div>
       <p class="voice-notice" id="local-korean-status" role="status" hidden>PC에서 한국어 받아쓰기 사용 중</p>
+      <details id="stt-settings" class="stt-settings">
+        <summary>한국어 받아쓰기 설정</summary>
+        <p class="stt-help">기본값은 이전과 같아요. base, CPU, int8, 한국어 고정, 빔 3, VAD 켜짐, 이 PC에서 인식. 합성 한국어를 CPU로 잰 오류는 base 3.4%, small 6.1%, medium 4.7%, large-v3 5.2%예요. 더 큰 모델이 더 정확하다고 보지 않았어요. 모델은 실제 마이크 녹음으로 고르고, 먼저 말 한 번의 시간으로 지연을 보세요. RTX 3060 12GB에는 large-v3 float16 가중치가 들어가지만, 그 카드의 속도와 실제 마이크 정확도는 재지 않았어요. CUDA를 쓸 수 없으면 안내가 나오고 CPU로 바뀌지 않아요.</p>
+        <p id="stt-settings-status" role="status"></p>
+        <form id="stt-settings-form">
+          <label>모델
+            <select id="stt-model"></select>
+          </label>
+          <label>장치
+            <select id="stt-device"></select>
+          </label>
+          <label>연산
+            <select id="stt-compute"></select>
+          </label>
+          <label><input id="stt-language-fixed" type="checkbox" checked> 언어를 한국어로 고정</label>
+          <label>첫 힌트
+            <input id="stt-prompt" type="text" maxlength="224" autocomplete="off" placeholder="비워 두면 넣지 않아요">
+          </label>
+          <label>빔 크기
+            <input id="stt-beam" type="number" min="1" max="10" value="3">
+          </label>
+          <label><input id="stt-vad" type="checkbox" checked> VAD</label>
+          <label>받아쓰기 위치
+            <select id="stt-backend">
+              <option value="local">이 PC</option>
+              <option value="remote">다른 PC</option>
+            </select>
+          </label>
+          <label>주소
+            <input id="stt-host" type="text" value="127.0.0.1" maxlength="253" autocomplete="off" spellcheck="false">
+          </label>
+          <label>포트
+            <input id="stt-port" type="number" min="1" max="65535" value="8770">
+          </label>
+          <label><input id="stt-allow-remote" type="checkbox"> 루프백이 아닌 주소 허용</label>
+          <label>토큰
+            <input id="stt-token" type="password" maxlength="256" autocomplete="off" placeholder="비워 두면 유지">
+          </label>
+          <label><input id="stt-clear-token" type="checkbox"> 토큰 지우기</label>
+          <button id="stt-apply" class="quiet" type="submit">설정 적용</button>
+        </form>
+      </details>
+      <details id="voice-timing" class="voice-timing" open>
+        <summary>말 한 번의 시간</summary>
+        <p>소리 파일은 저장하지 않아요. 최근 다섯 번은 이 탭 메모리에만 있어요. 모의 목소리도 같은 칸을 써요. 이 숫자는 이 브라우저에서 잰 시간이고, GPU 속도나 한국어 정확도는 아니에요.</p>
+        <ol id="voice-timing-list"></ol>
+      </details>
       <div class="settings voice-picker" id="voice-picker">
         <label class="sr-only" for="voice-language">재생 언어</label>
         <select id="voice-language">
@@ -211,8 +363,27 @@
         <p id="current-voice" class="current-voice" aria-live="polite"></p>
       </div>
       <p class="voice-notice" id="voice-notice" hidden></p>
+      <details id="voice-mock" class="voice-mock" hidden>
+        <summary>목소리 모의</summary>
+        <p>마이크와 스피커 없이 말 차례를 넣어요. 소리 데이터는 만들지 않아요.</p>
+        <p id="voice-mock-phase" role="status">대기 · IDLE</p>
+        <label>넣을 문장
+          <input id="voice-mock-text" type="text" value="스택찬, 오늘 날씨 어때?" maxlength="200">
+        </label>
+        <div class="voice-mock-actions">
+          <button type="button" id="voice-mock-start" class="quiet">사용자가 말하기</button>
+          <button type="button" id="voice-mock-partial" class="quiet">부분 인식</button>
+          <button type="button" id="voice-mock-final" class="quiet">말이 끝남</button>
+          <button type="button" id="voice-mock-barge" class="quiet">말하다 끼어들기</button>
+          <button type="button" id="voice-mock-echo" class="quiet">에코로 무시</button>
+          <button type="button" id="voice-mock-silence" class="quiet">침묵</button>
+          <button type="button" id="voice-mock-error" class="quiet">인식 오류</button>
+          <button type="button" id="voice-mock-scenario" class="quiet">시나리오 재생</button>
+        </div>
+        <p id="voice-mock-log"></p>
+      </details>
     </section>
   </main>
-  <script type="module" src="/assets/app.js?v=2.4-b2"></script>
+  <script type="module" src="/assets/app.js?v=2.7-stt"></script>
 </body>
 </html>
