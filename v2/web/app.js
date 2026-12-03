@@ -1,6 +1,7 @@
 import {BehaviorRenderer} from './behavior.js';
 import {attachCameraControls} from './camera-view.js';
 import {Conversation} from './conversation.js';
+import {attachEmotionControls} from './emotion-view.js';
 import {Interaction} from './interaction.js';
 import {LocalKoreanSpeech} from './local-korean-speech.js';
 import {RecognitionOptions} from './recognition-options.js';
@@ -20,6 +21,7 @@ const announcer = byId('announcer');
 const errorBox = byId('error');
 const activity = byId('activity');
 const renderer = new BehaviorRenderer(byId('robot'));
+attachEmotionControls(byId('emotion-playground'), renderer);
 const vision = new VisionInput(
   byId('camera-video'), byId('vision-ask'), byId('vision-auto'), byId('vision-status'), byId('send'),
 );

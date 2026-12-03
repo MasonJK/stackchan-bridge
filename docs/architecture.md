@@ -35,3 +35,13 @@ The bridge checks both parts of the conversation key. When a source selects a ta
 The server maps each state to an `expression` and a head gesture. The `motion` object contains `pan_degrees`, `tilt_degrees`, `move_ms`, and `repeat_ms`. The angles are gesture amplitudes. A zero repeat interval plays the gesture once. A zero movement duration holds center. The browser adapter consumes the command through `apply(command)` and interpolates both axes while updating the expression. Reduced-motion preferences suppress the gesture.
 
 The same command can drive a future hardware adapter, which will own angle calibration, motor limits, and stopping. The supplied launcher binds to loopback. The server rejects nonlocal Host headers and WebSockets from unrelated browser origins. Local clients can still control it without authentication.
+
+## V2.4-A emotion and head motion
+
+The standalone V2 character runs on port 8766. The manual playground calls `BehaviorRenderer.setEmotion({emotion: 'joy', intensity: 0.8, durationMs: 3000})`. The names are `neutral`, `joy`, `curiosity`, `surprise`, `concern`, and `calm`. A finite intensity is clamped to 0–1. The duration holds the reached expression for that many milliseconds after the transition. Omit it for the emotion's default hold, or pass `null` to keep the emotion until the next update. Call `setEmotion({emotion: 'neutral'})` or pass intensity 0 to ease back to the default pose. Conversation and camera activity leave the emotion timeline running.
+
+- `EmotionController` interpolates the current mix of emotions with configurable transition and release times. A new update starts from the visible mix, including during decay.
+- `ExpressionRenderer` morphs the existing SVG eyes, brows, and mouth and schedules brief blinks. The CSS speaking animation uses a mouth shape sized by the current emotion. The listening and thinking poses still apply.
+- `MotionController` interpolates gaze between camera samples, adds a weighted posture and one-shot gesture, and blends in speaking nods. It clamps the resulting simulator pose to ±30° yaw and ±19° pitch before writing to the 3D head joint. New gestures decay the preceding gesture's offset from its current pose. The base stays fixed.
+
+A future emotion producer can call the same renderer method. The simulator angle limits describe its visual pose. A physical adapter will need its own calibration and motor limits.
