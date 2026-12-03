@@ -1,12 +1,14 @@
 export const EMOTIONS = ['neutral', 'joy', 'curiosity', 'surprise', 'concern', 'calm'];
+export const MAX_HOLD_MS = 6500;
 
 const defaultHolds = {neutral: 3000, joy: 3000, curiosity: 4000, surprise: 850, concern: 4200, calm: 5000};
 const emptyWeights = () => Object.fromEntries(EMOTIONS.map(emotion => [emotion, 0]));
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+// Smootherstep: the blend leaves and arrives with no instantaneous speed change.
 export function ease(progress) {
   const t = clamp(progress, 0, 1);
-  return t * t * (3 - 2 * t);
+  return t * t * t * (t * (t * 6 - 15) + 10);
 }
 
 export class EmotionController {
@@ -16,7 +18,7 @@ export class EmotionController {
   #holdUntil = Infinity;
   #command = {emotion: 'neutral', intensity: 0};
 
-  constructor({transitionMs = 380, releaseMs = 760} = {}) {
+  constructor({transitionMs = 500, releaseMs = 860} = {}) {
     this.transitionMs = transitionMs;
     this.releaseMs = releaseMs;
   }
@@ -26,7 +28,7 @@ export class EmotionController {
     const strength = supported && Number.isFinite(intensity) ? clamp(intensity, 0, 1) : 0;
     const name = strength > 0 ? emotion : 'neutral';
     const hold = durationMs === null ? Infinity
-      : Number.isFinite(durationMs) ? Math.max(0, durationMs)
+      : Number.isFinite(durationMs) ? Math.min(MAX_HOLD_MS, Math.max(0, durationMs))
       : defaultHolds[name];
     this.#from = this.read(time).weights;
     this.#startedAt = time;
