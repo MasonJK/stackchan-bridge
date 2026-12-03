@@ -1,4 +1,4 @@
-"""Replaceable dialogue providers with text context and a per-turn image."""
+"""Replaceable dialogue providers with text context, an optional image, and reply emotion."""
 
 import asyncio
 from dataclasses import dataclass, field
@@ -6,6 +6,8 @@ import os
 from typing import Protocol
 
 import httpx
+
+from .replies import DialogueReply, EmotionCue, REPLY_FORMAT, parse_reply
 
 DEFAULT_MODEL = "gpt-6-luna"
 RESPONSES_URL = "https://api.openai.com/v1/responses"
@@ -19,6 +21,7 @@ class Settings:
     model: str = DEFAULT_MODEL
     api_key: str = field(default="", repr=False)
     mock: bool = False
+    structured_replies: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -26,6 +29,7 @@ class Settings:
             model=os.getenv("OPENAI_MODEL", "").strip() or DEFAULT_MODEL,
             api_key=os.getenv("OPENAI_API_KEY", "").strip(),
             mock=os.getenv("STACKCHAN_MOCK") == "1",
+            structured_replies=os.getenv("STACKCHAN_STRUCTURED_REPLIES") != "0",
         )
 
     @property
@@ -42,28 +46,51 @@ class ProviderError(Exception):
 
 
 class DialogueProvider(Protocol):
-    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> str:
+    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> DialogueReply:
         ...
 
 
 class MockProvider:
-    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> str:
+    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> DialogueReply:
         await asyncio.sleep(0.35)
         if image:
-            return "카메라 이미지 한 장이 도착했어요. 지금은 이미지 연결을 확인하는 모의 모드예요."
-        current = messages[-1]["content"][:100]
-        if len(messages) > 1:
-            previous = messages[-3]["content"][:100]
-            return f"아까는 ‘{previous}’라고 했고, 이번에는 ‘{current}’라고 했네!"
-        return f"‘{current}’라고 했구나! 더 이야기해 줘."
+            text = "카메라 이미지 한 장이 도착했어요. 지금은 이미지 연결을 확인하는 모의 모드예요."
+        else:
+            current = messages[-1]["content"][:100]
+            if len(messages) > 1:
+                previous = messages[-3]["content"][:100]
+                text = f"아까는 ‘{previous}’라고 했고, 이번에는 ‘{current}’라고 했네!"
+            else:
+                text = f"‘{current}’라고 했구나! 더 이야기해 줘."
+        return DialogueReply(text, EmotionCue(emotion="calm", intensity=.55, durationMs=3000))
+
+
+def rejects_structured_output(response: httpx.Response) -> bool:
+    if response.status_code not in (400, 422):
+        return False
+    try:
+        error = response.json()["error"]
+        param = error.get("param")
+        message = str(error.get("message", "")).casefold()
+        code = error.get("code")
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+    mentions_format = param in ("text.format", "text.format.type") or any(
+        name in message for name in ("structured output", "text.format", "json_schema")
+    )
+    unsupported = code in ("unsupported_value", "unsupported_parameter") or any(
+        phrase in message for phrase in ("not supported", "does not support", "unsupported")
+    )
+    return mentions_format and unsupported
 
 
 class OpenAIProvider:
     def __init__(self, settings: Settings, client: httpx.AsyncClient):
         self.settings = settings
         self.client = client
+        self.structured_replies = settings.structured_replies
 
-    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> str:
+    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> DialogueReply:
         if not self.settings.api_key:
             raise ProviderError("서버에서 OPENAI_API_KEY를 설정하거나 모의 모드로 실행해 주세요.", 503)
 
@@ -86,6 +113,9 @@ class OpenAIProvider:
         }
         if any(model == family or model.startswith(family + "-") for family in LOW_EFFORT_FAMILIES):
             payload["reasoning"] = {"effort": "low"}
+        structured = self.structured_replies
+        if structured:
+            payload["text"] = {"format": REPLY_FORMAT}
         try:
             response = await self.client.post(
                 RESPONSES_URL, json=payload,
@@ -100,6 +130,9 @@ class OpenAIProvider:
             raise ProviderError("OpenAI API 키와 프로젝트 권한을 확인해 주세요.")
         if response.status_code == 429:
             raise ProviderError("OpenAI 사용 한도에 도달했어요. 잠시 기다리거나 결제 설정을 확인해 주세요.", 429)
+        if structured and rejects_structured_output(response):
+            self.structured_replies = False
+            raise ProviderError("이 모델은 구조화 응답을 지원하지 않아요. 남은 메시지를 다시 보내면 일반 답변으로 이어갈게요.")
         if image and response.status_code in (400, 415, 422):
             raise ProviderError("OpenAI가 카메라 이미지를 처리하지 못했어요. 이미지 입력을 지원하는 OPENAI_MODEL을 확인해 주세요.")
         if response.status_code in (400, 404):
@@ -112,6 +145,7 @@ class OpenAIProvider:
             if data.get("status") not in ("completed", "incomplete"):
                 raise ValueError("No completed reply")
             parts = []
+            refusals = []
             for item in data["output"]:
                 if item.get("type") != "message" or item.get("role") != "assistant":
                     continue
@@ -119,10 +153,14 @@ class OpenAIProvider:
                     if part.get("type") == "output_text":
                         parts.append(part["text"])
                     elif part.get("type") == "refusal":
-                        parts.append(part["refusal"])
+                        refusals.append(part["refusal"])
             text = "\n".join(parts).strip()
+            refusal = "\n".join(refusals).strip()
         except (AttributeError, KeyError, TypeError, ValueError) as error:
             raise ProviderError("OpenAI 응답을 읽을 수 없어요. 다시 보내 주세요.") from error
-        if not text:
-            raise ProviderError("아직 표시할 답변이 없어요. 더 짧게 질문해 보세요.")
-        return text
+        if refusal:
+            return DialogueReply(refusal)
+        try:
+            return parse_reply(text, use_emotion=structured)
+        except ValueError as error:
+            raise ProviderError("아직 표시할 답변이 없어요. 더 짧게 질문해 보세요.") from error

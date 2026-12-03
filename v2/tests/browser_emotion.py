@@ -176,6 +176,7 @@ def test_eyes_blink_with_emotion_and_respect_reduced_motion(page):
 def test_manual_mood_persists_with_gaze_listening_and_speaking(page):
     open_camera_simulator(page)
     open_playground(page)
+    page.locator("#emotion-auto").uncheck()
     apply_emotion(page, "joy", .8)
     active = page.locator("#emotion-current-intensity")
     expect(active).to_have_text("0.80")
@@ -210,3 +211,153 @@ def test_manual_mood_persists_with_gaze_listening_and_speaking(page):
     ) < -12
     page.evaluate("voiceFixture.utterances[0].onend()")
     expect(page.locator("#state")).to_have_text("IDLE")
+
+
+def send_text(page, text):
+    page.locator("#input").fill(text)
+    page.locator("#send").click()
+
+
+def observe_cues(page):
+    page.evaluate("""async () => {
+      const {BehaviorRenderer} = await import('/assets/behavior.js');
+      const setEmotion = BehaviorRenderer.prototype.setEmotion;
+      window.observedCues = [];
+      BehaviorRenderer.prototype.setEmotion = function(cue) {
+        observedCues.push(cue);
+        setEmotion.call(this, cue);
+      };
+    }""")
+
+
+def test_automatic_emotion_precedes_speech_and_manual_controls_remain_available(page):
+    replies = iter([
+        {"text": "논문 합격이라니, 축하해!", "emotion": "joy", "intensity": .84, "durationMs": 6000},
+        {"text": "같이 한 번 정리해 보자.", "emotion": "concern", "intensity": .44, "durationMs": 2500},
+        {"text": "천천히 시작해 볼게.", "emotion": "calm", "intensity": .34, "durationMs": 6000},
+        {"text": "그대로 이어서 말해 줘.", "emotion": "other", "intensity": 2, "durationMs": None},
+    ])
+    requests = []
+
+    def answer(route):
+        requests.append(route.request.post_data_json)
+        route.fulfill(json=next(replies))
+
+    page.route("**/api/reply", answer)
+    open_simulator(page)
+    observe_cues(page)
+    open_playground(page)
+    mood = page.locator("#emotion-now")
+    intensity = page.locator("#emotion-current-intensity")
+    automatic = page.locator("#emotion-auto")
+    mode = page.locator("#emotion-mode")
+    state = page.locator("#state")
+    expect(mode).to_have_text("자동 켜짐")
+
+    send_text(page, "오늘 논문이 합격했어!")
+    expect(page.locator(".message.assistant .bubble").last).to_have_text("논문 합격이라니, 축하해!")
+    page.wait_for_function("() => voiceFixture.utterances.length === 1")
+    expect(state).to_have_text("GENERATING")
+    expect(mood).to_have_text("기쁨")
+    expect(intensity).to_have_text("0.84")
+    assert page.evaluate("voiceFixture.utterances[0].text") == "논문 합격이라니, 축하해!"
+    assert page.evaluate("observedCues") == [{"emotion": "joy", "intensity": .84, "durationMs": 6000}]
+    page.evaluate("voiceFixture.utterances[0].onstart()")
+    expect(state).to_have_text("SPEAKING")
+    page.evaluate("voiceFixture.utterances[0].onend()")
+    expect(state).to_have_text("IDLE")
+    expect(mood).to_have_text("기쁨")
+    assert page.evaluate("observedCues.length") == 1
+
+    apply_emotion(page, "surprise", .6)
+    expect(mood).to_have_text("놀람")
+    automatic.uncheck()
+    page.locator("#tts").uncheck()
+    expect(mode).to_have_text("수동 모드")
+    send_text(page, "방금 실수했어.")
+    expect(page.locator(".message.assistant").last).to_contain_text("같이 한 번 정리해 보자.")
+    expect(state).to_have_text("IDLE")
+    expect(mood).to_have_text("놀람")
+    assert page.evaluate("observedCues.length") == 2
+
+    automatic.check()
+    send_text(page, "천천히 설명해줘.")
+    expect(mood).to_have_text("차분함")
+    expect(intensity).to_have_text("0.34")
+    assert page.evaluate("voiceFixture.utterances.length") == 1
+    send_text(page, "계속 이야기할게.")
+    expect(page.locator(".message.assistant").last).to_contain_text("그대로 이어서 말해 줘.")
+    expect(mood).to_have_text("중립")
+    assert len(requests) == 4
+    assert requests[1]["messages"][1] == {"role": "assistant", "content": "논문 합격이라니, 축하해!"}
+    assert all(set(message) == {"role", "content"} for request in requests for message in request["messages"])
+
+
+def test_automatic_emotion_from_spoken_camera_turn_composes_with_gaze(page):
+    page.route("**/api/reply", lambda route: route.fulfill(json={
+        "text": "재미있는 물건이네. 어떤 부분이 궁금해?", "emotion": "curiosity",
+        "intensity": .8, "durationMs": 6000,
+    }))
+    open_camera_simulator(page)
+    open_playground(page)
+    page.locator("#camera-start").click()
+    expect(page.locator("#camera-status")).to_contain_text("얼굴 추적 중")
+    page.locator("#vision-auto").check()
+    page.locator("#auto-send").check()
+    page.locator("#mic").focus()
+    page.keyboard.down("Space")
+    expect(page.locator("#state")).to_have_text("LISTENING")
+    page.keyboard.up("Space")
+    with page.expect_request("**/api/reply") as turn:
+        page.evaluate("voiceFixture.transcript('이 물건은 어떻게 작동할까?', true)")
+    payload = turn.value.post_data_json
+    assert payload["image"].startswith("data:image/jpeg;base64,")
+    assert payload["messages"] == [{"role": "user", "content": "이 물건은 어떻게 작동할까?"}]
+    expect(page.locator("#emotion-now")).to_have_text("호기심")
+    page.wait_for_function("() => voiceFixture.utterances.length === 1")
+    page.evaluate("voiceFixture.utterances[0].onstart()")
+    expect(page.locator("#state")).to_have_text("SPEAKING")
+    page.evaluate("cameraFixture.faces[0].x = .92")
+    page.wait_for_function("""() =>
+      parseFloat(document.querySelector('.gaze-head').style.getPropertyValue('--pose-yaw')) < -12
+    """)
+    expect(page.locator("#emotion-now")).to_have_text("호기심")
+
+    page.evaluate("voiceFixture.utterances[0].onerror({error: 'synthesis-failed'})")
+    expect(page.locator("#state")).to_have_text("ERROR")
+    expect(page.locator(".message.assistant")).to_contain_text("재미있는 물건이네.")
+    expect(page.locator("#emotion-now")).to_have_text("호기심")
+
+
+def test_cancel_and_clear_ignore_replies_that_arrive_late(page):
+    open_simulator(page)
+    observe_cues(page)
+    open_playground(page)
+    page.locator("#tts").uncheck()
+    page.evaluate("""() => {
+      window.pendingReplies = [];
+      const fetchOriginal = window.fetch;
+      window.fetch = (path, ...args) => path === '/api/reply'
+        ? new Promise(resolve => pendingReplies.push(body => resolve(Response.json(body))))
+        : fetchOriginal(path, ...args);
+    }""")
+
+    send_text(page, "취소할 메시지")
+    page.wait_for_function("() => pendingReplies.length === 1")
+    page.locator("#stop").click()
+    send_text(page, "표시할 메시지")
+    page.wait_for_function("() => pendingReplies.length === 2")
+    page.evaluate("pendingReplies[1]({text: '표시할 답변', emotion: 'calm', intensity: .55, durationMs: 6000})")
+    expect(page.locator("#emotion-now")).to_have_text("차분함")
+    page.evaluate("pendingReplies[0]({text: '취소된 답변', emotion: 'joy', intensity: 1, durationMs: 6000})")
+    expect(page.locator(".message.assistant")).to_have_count(1)
+    expect(page.locator(".message.assistant")).to_contain_text("표시할 답변")
+    assert page.evaluate("observedCues.length") == 1
+
+    send_text(page, "지워질 메시지")
+    page.wait_for_function("() => pendingReplies.length === 3")
+    page.locator("#clear").click()
+    page.evaluate("pendingReplies[2]({text: '늦게 온 답변', emotion: 'surprise', intensity: 1, durationMs: 1000})")
+    expect(page.locator("#emotion-now")).to_have_text("중립")
+    expect(page.locator(".message")).to_have_count(0)
+    assert page.evaluate("observedCues.map(cue => cue.emotion)") == ["calm", "neutral"]

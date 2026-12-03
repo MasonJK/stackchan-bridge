@@ -24,12 +24,13 @@ export class Conversation {
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || '답변을 불러오지 못했어요.');
       signal.throwIfAborted();
+      if (this.#pending !== user) throw new DOMException('Superseded reply', 'AbortError');
       if (typeof data.text !== 'string' || !data.text.trim()) throw new Error('빈 답변이 도착했어요.');
       const assistant = {role: 'assistant', content: data.text};
       this.#messages.push(user, assistant);
       this.#pending = null;
       this.#notify('reply');
-      return assistant.content;
+      return data;
     } finally {
       if (this.#pending === user) {
         this.#pending = null;

@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from time import monotonic, sleep
@@ -136,6 +137,35 @@ def open_simulator(page, script=SPEECH_FIXTURE):
     page.goto(BASE)
     expect(page.locator("#model")).to_have_text("모의 모델")
     expect(page.locator("#state")).to_have_text("IDLE")
+
+
+def test_spoken_reply_plays_with_cached_text_only_conversation_module(page):
+    def legacy_module(route):
+        current = route.fetch()
+        source = current.text()
+        assert "return data;" in source
+        route.fulfill(response=current, body=source.replace("return data;", "return assistant.content;"))
+
+    page.route(re.compile(r"/assets/conversation\.js(?:\?|$)"), legacy_module)
+    open_simulator(page)
+    page.locator("#auto-send").check()
+    page.locator("#mic").focus()
+    page.keyboard.down("Space")
+    state = page.locator("#state")
+    expect(state).to_have_text("LISTENING")
+    page.keyboard.up("Space")
+    page.evaluate("voiceFixture.transcript('스택찬, 만나서 반가워!', true)")
+
+    reply = page.locator(".message.assistant .bubble")
+    expect(reply).to_contain_text("만나서 반가워")
+    page.wait_for_function("() => voiceFixture.utterances.length === 1")
+    assert page.evaluate("voiceFixture.utterances[0].text") == reply.inner_text()
+    assert page.evaluate("voiceFixture.utterances[0].lang") == "ko-KR"
+    page.evaluate("voiceFixture.utterances[0].onstart()")
+    expect(state).to_have_text("SPEAKING")
+    page.evaluate("voiceFixture.utterances[0].onend()")
+    expect(state).to_have_text("IDLE")
+    expect(page.locator("#error")).to_be_hidden()
 
 
 def test_text_conversation_speaks_only_after_playback_starts(page):

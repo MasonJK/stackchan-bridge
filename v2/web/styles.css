@@ -129,8 +129,16 @@ h1 { display: flex; align-items: center; gap: 9px; font-size: clamp(1.25rem, 2.5
 .emotion-playground { border-top: 1px solid #354c64; padding: 12px 19px; font-size: .82rem; }
 .emotion-playground summary { cursor: pointer; font-weight: 650; width: fit-content; }
 .emotion-playground summary::marker { color: #98dcd3; }
+.emotion-mode {
+  display: inline-block; margin-inline-start: 6px; padding: 2px 7px; border-radius: 999px;
+  color: #b8eae0; background: #294659; font-size: .72rem; font-weight: 600;
+}
 .emotion-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .emotion-controls > label { display: grid; gap: 4px; min-width: 0; }
+.emotion-controls > .emotion-automatic {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 7px;
+}
+.emotion-automatic input { margin: 0; accent-color: #93dfd3; }
 .emotion-controls select {
   width: 100%; min-height: 34px; padding: 4px 7px; border: 1px solid #526b82;
   border-radius: 8px; color: #eef6fc; background: #213a52;

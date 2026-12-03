@@ -38,10 +38,18 @@ The same command can drive a future hardware adapter, which will own angle calib
 
 ## V2.4-A emotion and head motion
 
-The standalone V2 character runs on port 8766. The manual playground calls `BehaviorRenderer.setEmotion({emotion: 'joy', intensity: 0.8, durationMs: 3000})`. The names are `neutral`, `joy`, `curiosity`, `surprise`, `concern`, and `calm`. A finite intensity is clamped to 0–1. The duration holds the reached expression for that many milliseconds after the transition. Omit it for the emotion's default hold, or pass `null` to keep the emotion until the next update. Call `setEmotion({emotion: 'neutral'})` or pass intensity 0 to ease back to the default pose. Conversation and camera activity leave the emotion timeline running.
+The standalone V2 character runs on port 8766. The manual playground calls `BehaviorRenderer.setEmotion({emotion: 'joy', intensity: 0.8, durationMs: 3000})`. The names are `neutral`, `joy`, `curiosity`, `surprise`, `concern`, and `calm`. A finite intensity is clamped to 0–1. The duration holds the reached expression for that many milliseconds after the transition. Omit it for the emotion's default hold, or pass `null` to keep the emotion until the next update. Call `setEmotion({emotion: 'neutral'})` or pass intensity 0 to ease back to the default pose. Interaction state transitions and camera activity leave the emotion timeline running.
 
 - `EmotionController` interpolates the current mix of emotions with configurable transition and release times. A new update starts from the visible mix, including during decay.
 - `ExpressionRenderer` morphs the existing SVG eyes, brows, and mouth and schedules brief blinks. The CSS speaking animation uses a mouth shape sized by the current emotion. The listening and thinking poses still apply.
 - `MotionController` interpolates gaze between camera samples, adds a weighted posture and one-shot gesture, and blends in speaking nods. It clamps the resulting simulator pose to ±30° yaw and ±19° pitch before writing to the 3D head joint. New gestures decay the preceding gesture's offset from its current pose. The base stays fixed.
 
-A future emotion producer can call the same renderer method. The simulator angle limits describe its visual pose. A physical adapter will need its own calibration and motor limits.
+The simulator angle limits describe its visual pose. A physical adapter will need its own calibration and motor limits.
+
+## V2.4-B1 reply-driven emotion
+
+OpenAI receives the existing text history and optional per-turn JPEG, with a strict `text.format.json_schema` in the same Responses API request. The schema requires `text`, `emotion`, `intensity`, and `durationMs`. The provider validates the emotional fields independently of the dialogue and limits all automatic holds to 6500 ms, with a 1400 ms limit for surprise. Readable text from a reply with invalid metadata, an incomplete envelope, or a refusal remains usable with a neutral cue. GPT-6 Luna documents support for Structured Outputs on Responses and accepts image inputs. [Model capabilities](https://developers.openai.com/api/docs/models/gpt-6-luna) · [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+
+`/api/reply` returns the four fields. The browser stores and sends only the dialogue text in history. The view applies a cue after the current-operation check and before the speech request, and the same path runs with speech disabled. A manual cue can replace the current expression until the next reply updates it. Disabling automatic mode skips future reply cues, and clearing the conversation cancels the active operation and releases the emotion to neutral.
+
+`STACKCHAN_STRUCTURED_REPLIES=0` selects plain OpenAI replies with neutral cues. If the API explicitly rejects the structured format, the provider switches later requests in the same server session to plain replies. The rejected turn leaves its draft available for manual resubmission. This preserves one upstream request per submission and avoids replaying a camera frame in the background.
