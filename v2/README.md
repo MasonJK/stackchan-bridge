@@ -1,4 +1,4 @@
-# StackChan V2
+# StackChan V2.2
 
 텍스트와 목소리로 대화하는 브라우저용 StackChan 시뮬레이터예요. V2는 로컬 주소 `127.0.0.1:8766`에서 실행되며, 응답을 생성할 때 머리를 기울이고 브라우저가 음성을 재생할 때 입을 움직여요.
 
@@ -65,6 +65,25 @@ V1도 쓰려면 별도의 PowerShell 창에서 기존 명령을 실행하세요.
 - **재생 언어**에서 한국어 또는 English를 고르고 **재생 음성**을 선택한 뒤 **미리 듣기**를 눌러 보세요. 선택은 언어별로 이 브라우저에 저장돼요. 앱은 답변의 글자를 보고 재생 언어를 고르고, 판단하기 어려울 때는 **재생 언어** 설정을 사용해요. 음성 목록과 음색은 Chrome과 Windows에서 사용할 수 있는 음성에 따라 달라요.
 - **대화 지우기**를 누르거나 탭을 새로고침하면 새 대화가 시작돼요.
 
+## 카메라로 사람 따라보기
+
+처음 한 번 저장소 루트에서 아래 명령을 실행해 MediaPipe 실행 파일과 BlazeFace 모델을 설치하세요. 다운로드는 약 9MB예요. 이 파일들은 V2 서버에서 읽어 와 브라우저에서 실행해요. [MediaPipe 얼굴 감지](https://developers.google.com/edge/mediapipe/solutions/vision/face_detector)
+
+```powershell
+.\v2\.venv\Scripts\python.exe -m v2.gaze_assets
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+Windows 11 Chrome에서 [시뮬레이터](http://127.0.0.1:8766)를 열고 아래 순서로 확인하세요.
+
+1. **카메라 켜기**를 누르고 Chrome에서 허용하세요. 화면에 **얼굴 추적 중**이 표시될 때까지 카메라 가까이에서 정면을 보세요. **미리 보기**를 켜면 좌우 반전된 영상이 나타나요.
+2. 미리 보기를 기준으로 천천히 좌우, 위아래로 움직이세요. StackChan이 같은 방향을 부드럽게 따라가는지 확인하세요. 미리 보기를 꺼도 추적은 계속돼요.
+3. 잠깐 얼굴을 가렸다가 다시 비춰 보세요. 잠깐 가린 동안에는 직전 시선을 유지하고, 약 0.65초 이상 얼굴이 없으면 서서히 가운데로 돌아와요.
+4. 카메라를 켜 둔 상태에서 마이크로 대화해 보세요. 시선이 따라가는 동안 듣기, 생각하기, 말하기 동작이 보여요.
+5. **카메라 끄기**를 누르고 미리 보기와 Chrome의 카메라 표시가 꺼지는지 확인하세요. 권한을 거절한 경우 안내가 표시되고 대화는 계속 쓸 수 있어요.
+
+카메라 영상은 Chrome 안에서 실시간으로 처리돼요. 페이지에서 외부 서버로 연결하는 요청은 콘텐츠 보안 정책으로 차단해요. 가까운 거리에서 보이는 얼굴을 기준으로 추적하며, 뒷모습이나 어두운 환경에서는 감지가 끊길 수 있어요. Chrome과 OS에서 동작 줄이기를 켜면 회전 효과가 꺼져요.
+
 ## 구조와 데이터 처리
 
 | 구성 | 역할 |
@@ -75,6 +94,8 @@ V1도 쓰려면 별도의 PowerShell 창에서 기존 명령을 실행하세요.
 | `web/speech.js` | Web Speech API 음성 인식과 SpeechSynthesis 재생 |
 | `web/recognition-options.js` | 기기 내 음성 인식 지원 확인, 언어 팩 설치와 전환 |
 | `local_stt.py`, `web/local-korean-speech.js` | 선택적 한국어 녹음과 로컬 Whisper 인식 |
+| `web/camera.js`, `web/camera-view.js` | 웹캠 흐름, 미리 보기, 약 8Hz 프레임 처리 |
+| `web/perception.js`, `web/gaze.js` | 정규화된 얼굴 위치, 대상 선택, 시선 각도와 보간 |
 | `web/behavior.js`, `web/styles.css` | 상태와 표정·고개·입 모양 연결 |
 | `web/app.js` | 사용자 입력과 위 모듈 연결 |
 
@@ -82,7 +103,7 @@ V1도 쓰려면 별도의 PowerShell 창에서 기존 명령을 실행하세요.
 
 타이핑 또는 바로 보내는 음성은 `GENERATING`으로 이어져요. 편집 모드의 음성은 `LISTENING → TRANSCRIBING → IDLE`에서 입력을 기다려요. 브라우저의 재생 시작 이벤트가 도착하면 `SPEAKING`으로 전환하고, 종료 또는 중지하면 `IDLE`로 돌아와요. 음성 재생을 끈 경우 답변 표시 후 바로 `IDLE`로 돌아와요. 오류 시에는 `ERROR`에서 안내를 표시하고 새 입력을 받습니다.
 
-K151 연결은 이후에 상태를 받는 렌더러를 교체하거나 추가하는 방식으로 확장할 수 있어요. 모델은 대화 텍스트를 반환하고, 현재 시뮬레이터는 상태에 맞는 동작을 직접 선택합니다.
+시선은 각도를 나타내는 `yaw`와 `pitch`로 렌더러에 전달돼요. 바깥 SVG 그룹에 시선 회전이 적용되고, 안쪽 그룹에는 기존 대화 상태의 동작이 계속 적용돼요. K151 연결은 이후에 같은 시선 출력을 받는 어댑터로 확장할 수 있어요.
 
 ## 현재 제한
 
@@ -93,10 +114,10 @@ K151 연결은 이후에 상태를 받는 렌더러를 교체하거나 추가하
 
 ## 테스트
 
-V2가 8766 포트를 사용 중이면 서버를 종료한 뒤 실행하세요. 테스트는 모의 모델, 합성 음성 이벤트, 가짜 OpenAI HTTP 응답을 사용해요.
+V2가 8766 포트를 사용 중이면 서버를 종료한 뒤 실행하세요. 테스트는 모의 대화 모델, 합성 음성 이벤트, 카메라 스트림과 얼굴 감지 결과를 사용해요. 실제 웹캠 확인 절차는 위의 카메라 항목에 있어요.
 
 ```powershell
 .\v2\.venv\Scripts\python.exe -m pip install pytest "playwright>=1.62,<2"
 .\v2\.venv\Scripts\python.exe -m playwright install --no-shell chromium
-.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/browser_character.py
+.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/browser_character.py v2/tests/browser_perception.py
 ```

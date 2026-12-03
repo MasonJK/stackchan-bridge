@@ -47,6 +47,7 @@ def test_mock_context_is_supplied_each_turn_and_reset_by_the_client():
         assert page.status_code == 200
         assert "StackChan V2" in page.text
         assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+        assert "connect-src 'self'" in page.headers["content-security-policy"]
         assert client.get("/assets/app.js").status_code == 200
         config = client.get("/api/config")
         assert config.json() == {"model": DEFAULT_MODEL, "mode": "mock"}
