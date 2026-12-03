@@ -1,4 +1,4 @@
-"""Replaceable dialogue providers. Each turn receives its complete text context."""
+"""Replaceable dialogue providers with text context and a per-turn image."""
 
 import asyncio
 from dataclasses import dataclass, field
@@ -42,13 +42,15 @@ class ProviderError(Exception):
 
 
 class DialogueProvider(Protocol):
-    async def reply(self, messages: list[dict[str, str]], instructions: str) -> str:
+    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> str:
         ...
 
 
 class MockProvider:
-    async def reply(self, messages: list[dict[str, str]], instructions: str) -> str:
+    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> str:
         await asyncio.sleep(0.35)
+        if image:
+            return "카메라 이미지 한 장이 도착했어요. 지금은 이미지 연결을 확인하는 모의 모드예요."
         current = messages[-1]["content"][:100]
         if len(messages) > 1:
             previous = messages[-3]["content"][:100]
@@ -61,15 +63,24 @@ class OpenAIProvider:
         self.settings = settings
         self.client = client
 
-    async def reply(self, messages: list[dict[str, str]], instructions: str) -> str:
+    async def reply(self, messages: list[dict[str, str]], instructions: str, *, image: str | None = None) -> str:
         if not self.settings.api_key:
             raise ProviderError("서버에서 OPENAI_API_KEY를 설정하거나 모의 모드로 실행해 주세요.", 503)
 
         model = self.settings.model
+        model_input: list[dict] = list(messages)
+        if image:
+            model_input[-1] = {
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": messages[-1]["content"]},
+                    {"type": "input_image", "image_url": image, "detail": "low"},
+                ],
+            }
         payload = {
             "model": model,
             "instructions": instructions,
-            "input": messages,
+            "input": model_input,
             "store": False,
             "max_output_tokens": 800,
         }
@@ -89,6 +100,8 @@ class OpenAIProvider:
             raise ProviderError("OpenAI API 키와 프로젝트 권한을 확인해 주세요.")
         if response.status_code == 429:
             raise ProviderError("OpenAI 사용 한도에 도달했어요. 잠시 기다리거나 결제 설정을 확인해 주세요.", 429)
+        if image and response.status_code in (400, 415, 422):
+            raise ProviderError("OpenAI가 카메라 이미지를 처리하지 못했어요. 이미지 입력을 지원하는 OPENAI_MODEL을 확인해 주세요.")
         if response.status_code in (400, 404):
             raise ProviderError("OPENAI_MODEL 설정과 프로젝트의 모델 사용 권한을 확인해 주세요.")
         if not response.is_success:

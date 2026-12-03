@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>StackChan V2.2</title>
+  <title>StackChan V2.3</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/assets/styles.css">
 </head>
 <body>
   <header class="top">
-    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2.2</span></h1>
+    <h1><span class="brand-icon" aria-hidden="true"><i></i><i></i></span> StackChan <span class="version">V2.3</span></h1>
     <div id="model" class="model" aria-live="polite">모델 연결 확인 중</div>
   </header>
   <main class="layout">
@@ -90,6 +90,11 @@
           </button>
           <button id="stop" class="quiet stop" type="button" disabled>중지</button>
           <button id="send" class="send" type="submit" disabled>보내기</button>
+        </div>
+        <div class="vision-tools">
+          <button id="vision-ask" class="quiet" type="button" aria-pressed="false" disabled>카메라로 질문</button>
+          <label><input id="vision-auto" type="checkbox"> 메시지마다 사진 자동 첨부</label>
+          <p id="vision-status" role="status" hidden></p>
         </div>
       </form>
       <div class="settings" aria-label="음성 설정">
