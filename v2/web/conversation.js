@@ -1,0 +1,49 @@
+const HISTORY_WINDOW = 32;
+
+export class Conversation {
+  #messages = [];
+  #pending = null;
+
+  constructor(onChange) {
+    this.onChange = onChange;
+  }
+
+  async send(content, signal) {
+    const user = {role: 'user', content};
+    this.#pending = user;
+    this.#notify('pending');
+    try {
+      const response = await fetch('/api/reply', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({messages: [...this.#messages.slice(-HISTORY_WINDOW), user]}),
+        signal,
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || '답변을 불러오지 못했어요.');
+      signal.throwIfAborted();
+      if (typeof data.text !== 'string' || !data.text.trim()) throw new Error('빈 답변이 도착했어요.');
+      const assistant = {role: 'assistant', content: data.text};
+      this.#messages.push(user, assistant);
+      this.#pending = null;
+      this.#notify('reply');
+      return assistant.content;
+    } finally {
+      if (this.#pending === user) {
+        this.#pending = null;
+        this.#notify('discard');
+      }
+    }
+  }
+
+  clear() {
+    this.#messages = [];
+    this.#pending = null;
+    this.#notify('clear');
+  }
+
+  #notify(change) {
+    const messages = this.#pending ? [...this.#messages, this.#pending] : this.#messages;
+    this.onChange(messages, change);
+  }
+}

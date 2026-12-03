@@ -1,0 +1,102 @@
+# StackChan V2
+
+텍스트와 목소리로 대화하는 브라우저용 StackChan 시뮬레이터예요. V2는 로컬 주소 `127.0.0.1:8766`에서 실행되며, 응답을 생성할 때 머리를 기울이고 브라우저가 음성을 재생할 때 입을 움직여요.
+
+## Windows 11에서 실행
+
+저장소 루트에서 PowerShell을 열어요. Python 3.10 이상과 최신 Chrome을 사용하세요.
+
+```powershell
+python -m venv .\v2\.venv
+.\v2\.venv\Scripts\python.exe -m pip install -r .\v2\requirements.txt
+```
+
+API 키 없이 먼저 실행하려면 모의 모드를 켜고 서버를 시작하세요. 모의 응답은 대화를 확인할 수 있도록 직전 메시지를 인용해요.
+
+```powershell
+$env:STACKCHAN_MOCK = "1"
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+[StackChan V2 열기](http://127.0.0.1:8766). OpenAI로 전환하려면 서버 창에서 `Ctrl+C`를 누르고 아래를 실행하세요.
+
+```powershell
+if (!(Test-Path .\v2\.env)) { Copy-Item .\v2\.env.example .\v2\.env }
+notepad .\v2\.env
+```
+
+`OPENAI_API_KEY=` 뒤에 프로젝트의 API 키를 입력해 저장하세요. 기본 모델은 `gpt-6-luna`이며, 다른 Responses API 호환 모델을 쓸 때는 `OPENAI_MODEL`을 바꾸세요. 키와 모델은 PowerShell 환경 변수로도 설정할 수 있어요. 환경 변수가 `v2/.env`보다 우선해요.
+
+```powershell
+$env:STACKCHAN_MOCK = "0"
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+V1도 쓰려면 별도의 PowerShell 창에서 기존 명령을 실행하세요. 기존 가상 환경이 없다면 V1 설치 문서를 참고하세요. [V1 설치와 사용법](../README.md)
+
+```powershell
+.\.venv\Scripts\python.exe -m stackchan_bridge
+```
+
+[V1 시뮬레이터 열기](http://127.0.0.1:8765)
+
+## Chrome에서 한국어 인식이 안 될 때
+
+선택적으로 한국어 받아쓰기를 PC에서 실행할 수 있어요. 저장소 루트의 PowerShell에서 V2를 `Ctrl+C`로 종료한 뒤 아래 명령을 실행하세요.
+
+```powershell
+.\v2\.venv\Scripts\python.exe -m pip install -r .\v2\requirements-korean.txt
+.\v2\.venv\Scripts\python.exe -m v2.local_stt
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+두 번째 명령은 Whisper 모델을 한 번 다운로드해요. 모델은 약 150MB이며, PC의 CPU로 인식해요. 초기 설치를 끝낸 뒤 시뮬레이터를 새로고침하고 **마이크 언어 → 한국어**를 선택하세요. **PC에서 한국어 받아쓰기 사용 중**이 보이면, **눌러서 말하기**를 누르고 마이크가 열린 뒤 말한 다음 버튼을 놓으세요. 한 번에 최대 20초를 녹음해요. [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
+
+녹음은 `127.0.0.1`의 V2 서버에서 메모리로 받아 처리해요. 입력창의 변환된 문장을 전송하면 기존 대화 모델이 답변을 만들어요. 영어는 Chrome의 음성 인식으로 처리합니다.
+
+## 대화하기
+
+- 메시지를 입력하고 **보내기**를 누르거나 Enter를 눌러요. Shift+Enter는 줄바꿈이에요.
+- **눌러서 말하기**를 누른 채 이야기하고 버튼을 놓으세요. 키보드로는 버튼에 포커스한 뒤 Space 또는 Enter를 누르고 있어도 돼요. 처음에는 브라우저의 마이크 권한을 허용하세요.
+- 인식한 문장이 입력창에 들어가면 수정한 뒤 보낼 수 있어요. 빈 입력창에서 **인식 후 바로 전송**을 켜면 음성 인식이 끝났을 때 바로 보내요. **마이크 언어**는 한국어가 기본이에요.
+- Chrome 방식에서 버튼을 놓거나 말이 끝난 뒤 8초 안에 최종 결과가 오지 않으면 오류를 표시하고 마이크를 해제해요. 입력창에 임시 인식 문장이 남아 있으면 직접 수정해서 보낼 수 있어요.
+- Chrome이 선택한 언어의 기기 내 음성 인식을 지원하면 **인식 팩 설치**가 표시돼요. 다운로드가 끝나고 **기기 내 음성 인식 사용 중**으로 바뀌면 같은 마이크 버튼으로 말하세요. 인식 팩이 이미 설치된 언어는 기기 안에서 인식해요. [Chrome 기기 내 음성 인식](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API/Using_the_Web_Speech_API#on-device_speech_recognition)
+- **음성 재생**을 켜면 PC 스피커로 답변을 읽어요. **중지**는 마이크 사용, 답변 생성 또는 음성 재생을 끊어요. 전송 중 중지하거나 요청이 실패하면 입력창이 비어 있을 때 해당 문장을 다시 넣어요.
+- **재생 언어**에서 한국어 또는 English를 고르고 **재생 음성**을 선택한 뒤 **미리 듣기**를 눌러 보세요. 선택은 언어별로 이 브라우저에 저장돼요. 앱은 답변의 글자를 보고 재생 언어를 고르고, 판단하기 어려울 때는 **재생 언어** 설정을 사용해요. 음성 목록과 음색은 Chrome과 Windows에서 사용할 수 있는 음성에 따라 달라요.
+- **대화 지우기**를 누르거나 탭을 새로고침하면 새 대화가 시작돼요.
+
+## 구조와 데이터 처리
+
+| 구성 | 역할 |
+| --- | --- |
+| `app.py`, `providers.py`, `character.txt` | 로컬 API, 교체 가능한 대화 모델, 공통 캐릭터 프롬프트 |
+| `web/conversation.js` | 탭의 메시지와 모델 요청. 최근 완료된 16턴과 현재 메시지를 함께 보냄 |
+| `web/interaction.js` | 상태 전환, 작업 취소, 이전 작업 이벤트 차단 |
+| `web/speech.js` | Web Speech API 음성 인식과 SpeechSynthesis 재생 |
+| `web/recognition-options.js` | 기기 내 음성 인식 지원 확인, 언어 팩 설치와 전환 |
+| `local_stt.py`, `web/local-korean-speech.js` | 선택적 한국어 녹음과 로컬 Whisper 인식 |
+| `web/behavior.js`, `web/styles.css` | 상태와 표정·고개·입 모양 연결 |
+| `web/app.js` | 사용자 입력과 위 모듈 연결 |
+
+입력과 음성은 탭의 같은 대화 기록에 합쳐져요. 기록은 탭 메모리에만 유지되고, 앱은 대화를 파일이나 브라우저 저장소에 기록하지 않아요. OpenAI 모드에서는 메시지와 최근 맥락을 OpenAI API로 보내며 Responses 요청에 `store: false`를 사용해요. 모델 키는 서버에서 읽어요. 음성 인식은 브라우저 설정에 따라 브라우저 제공사의 네트워크 서비스에서 처리될 수 있어요.
+
+타이핑 또는 바로 보내는 음성은 `GENERATING`으로 이어져요. 편집 모드의 음성은 `LISTENING → TRANSCRIBING → IDLE`에서 입력을 기다려요. 브라우저의 재생 시작 이벤트가 도착하면 `SPEAKING`으로 전환하고, 종료 또는 중지하면 `IDLE`로 돌아와요. 음성 재생을 끈 경우 답변 표시 후 바로 `IDLE`로 돌아와요. 오류 시에는 `ERROR`에서 안내를 표시하고 새 입력을 받습니다.
+
+K151 연결은 이후에 상태를 받는 렌더러를 교체하거나 추가하는 방식으로 확장할 수 있어요. 모델은 대화 텍스트를 반환하고, 현재 시뮬레이터는 상태에 맞는 동작을 직접 선택합니다.
+
+## 현재 제한
+
+- 음성 인식 지원, 권한, 사용 가능한 음성 및 언어는 Chrome 버전과 Windows 설정에 따라 달라요. Chrome 인식이 실패하면 입력창을 클릭하고 Windows 11의 `Win+H` 음성 입력을 사용할 수도 있어요. [Windows 음성 입력](https://support.microsoft.com/en-us/accessibility/windows/use-voice-typing-to-talk-instead-of-type-on-your-pc)
+- 브라우저와 운영체제가 음성 이벤트를 제공해요. 말하기 애니메이션은 실제 재생 시작부터 종료까지 표시되며 개별 발음과 입 모양은 동기화되지 않아요.
+- 요청이 중지되면 탭의 연결을 닫고 서버가 취소를 전달해요. 이미 OpenAI가 처리한 부분의 사용량이 발생할 수 있어요.
+- 실기 K151·ESP32 제어와 오디오는 후속 범위예요.
+
+## 테스트
+
+V2가 8766 포트를 사용 중이면 서버를 종료한 뒤 실행하세요. 테스트는 모의 모델, 합성 음성 이벤트, 가짜 OpenAI HTTP 응답을 사용해요.
+
+```powershell
+.\v2\.venv\Scripts\python.exe -m pip install pytest "playwright>=1.62,<2"
+.\v2\.venv\Scripts\python.exe -m playwright install --no-shell chromium
+.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/browser_character.py
+```
