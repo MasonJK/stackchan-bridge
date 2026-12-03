@@ -8,7 +8,7 @@ function replyCue({emotion, intensity, durationMs}) {
   return {emotion, intensity, durationMs: emotion === 'surprise' ? Math.min(durationMs, 1400) : durationMs};
 }
 
-export function attachEmotionControls(panel, renderer) {
+export function attachEmotionControls(panel, renderer, onManual = () => {}) {
   const automatic = panel.querySelector('#emotion-auto');
   const mode = panel.querySelector('#emotion-mode');
   const choice = panel.querySelector('#emotion-choice');
@@ -24,10 +24,12 @@ export function attachEmotionControls(panel, renderer) {
   showMode();
   intensity.addEventListener('input', () => { value.value = Number(intensity.value).toFixed(2); });
   panel.querySelector('#emotion-trigger').addEventListener('click', () => {
+    onManual();
     const durationMs = duration.value === 'hold' ? null : Number(duration.value || NaN);
     renderer.setEmotion({emotion: choice.value, intensity: Number(intensity.value), durationMs});
   });
   panel.querySelector('#emotion-neutral').addEventListener('click', () => {
+    onManual();
     renderer.setEmotion({emotion: 'neutral'});
   });
   renderer.robot.addEventListener('emotionchange', ({detail}) => {
@@ -37,6 +39,7 @@ export function attachEmotionControls(panel, renderer) {
   });
 
   return {
+    get automatic() { return automatic.checked; },
     applyReply(reply) {
       if (automatic.checked) renderer.setEmotion(replyCue(reply));
     },

@@ -1,6 +1,6 @@
 """Structured reply format and text-preserving validation for the provider boundary."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import re
 from typing import Literal
@@ -39,6 +39,7 @@ REPLY_FORMAT = {
 class DialogueReply:
     text: str
     cue: EmotionCue = NEUTRAL_CUE
+    usage: dict[str, int] = field(default_factory=dict)
 
 
 JSON_FENCE = re.compile(r"^```(?:json\s*|\s*(?=\{))", re.IGNORECASE)

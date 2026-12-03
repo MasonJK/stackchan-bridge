@@ -8,6 +8,10 @@ export class Conversation {
     this.onChange = onChange;
   }
 
+  recentHistory() {
+    return this.#messages.slice(-4).map(({role, content}) => ({role, content: content.slice(0, 1200)}));
+  }
+
   async send(content, signal, image) {
     const user = {role: 'user', content};
     this.#pending = user;

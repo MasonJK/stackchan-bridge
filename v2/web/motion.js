@@ -24,6 +24,14 @@ const movements = {
   ]},
 };
 
+const selectedGestures = {
+  none: [[0, 0, 0]],
+  nod: [[0, 0, 0], [240, 0, -7], [530, 0, 2], [820, 0, 0]],
+  head_tilt: [[0, 0, 0], [430, 9, 3], [790, 7, 2], [1420, 0, 0]],
+  look_at_user: [[0, 0, 0], [400, 0, 3], [1030, 0, 2], [1550, 0, 0]],
+  small_reaction: [[0, 0, 0], [180, -2, 8], [440, 1, 4], [860, 0, 0]],
+};
+
 function sample(keyframes, time) {
   const next = keyframes.findIndex(([at]) => at > time);
   if (next < 1) return center;
@@ -39,27 +47,33 @@ function limit(value, max) {
 
 export class MotionController {
   #command = {emotion: 'neutral', intensity: 0};
+  #selection = null;
   #startedAt = 0;
   #residual = center;
   #gaze = {...center};
   #lastFrame = null;
   #speechBlend = 0;
 
-  trigger(command, time, sustain) {
+  trigger(command, time, sustain, selection = null) {
     this.#residual = this.#gestureAt(time, sustain);
     this.#startedAt = time;
     this.#command = command;
+    this.#selection = selection;
   }
 
   #gestureAt(time, sustain) {
     const {emotion, intensity} = this.#command;
     const elapsed = Math.max(0, time - this.#startedAt);
     const speed = emotion === 'joy' || emotion === 'surprise' ? .86 + intensity * .21 : 1;
-    const gesture = sample(movements[emotion].gesture, elapsed * speed);
+    const selection = this.#selection;
+    const gesture = selection ? sample(selectedGestures[selection.behavior], elapsed)
+      : sample(movements[emotion].gesture, elapsed * speed);
+    const strength = selection?.behaviorIntensity ?? intensity;
+    const gestureSustain = selection ? 1 : sustain;
     const tail = 1 - ease(elapsed / 420);
     return {
-      yaw: this.#residual.yaw * tail + gesture.yaw * intensity * sustain,
-      pitch: this.#residual.pitch * tail + gesture.pitch * intensity * sustain,
+      yaw: this.#residual.yaw * tail + gesture.yaw * strength * gestureSustain,
+      pitch: this.#residual.pitch * tail + gesture.pitch * strength * gestureSustain,
     };
   }
 

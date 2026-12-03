@@ -3,7 +3,9 @@
 import asyncio
 import base64
 from contextlib import asynccontextmanager
+import json
 from pathlib import Path
+from time import monotonic
 from typing import Literal
 
 import httpx
@@ -15,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
+from .jev import DecisionContext, EVENT_COOLDOWN, JevDecisionProvider, JevError, StrictInput, decision_provider
 from .local_stt import AUDIO_CONTENT_TYPES, MAX_AUDIO_BYTES, KoreanSpeech, SpeechError, installed_korean_speech
 from .providers import DialogueProvider, MockProvider, OpenAIProvider, ProviderError, Settings
 from .replies import DialogueReply
@@ -31,6 +34,11 @@ MAX_IMAGE_BYTES = 384 * 1024
 MAX_IMAGE_LENGTH = len(IMAGE_PREFIX) + 4 * ((MAX_IMAGE_BYTES + 2) // 3)
 # Allow the full text window even when JSON encodes supplementary characters as surrogate pairs.
 MAX_TURN_BYTES = MAX_MESSAGES * (MAX_MESSAGE_LENGTH * 12 + 100) + MAX_IMAGE_LENGTH + 1024
+SCENARIOS = {item["id"]: item for item in json.loads((ROOT / "jev_scenarios.json").read_text(encoding="utf-8"))}
+
+
+class BenchmarkTurn(StrictInput):
+    scenarioId: str = Field(max_length=32)
 
 
 class Message(BaseModel):
@@ -89,11 +97,15 @@ async def reply_while_connected(request: Request, provider: DialogueProvider, tu
         response = provider.reply(messages, INSTRUCTIONS, image=turn.image)
     else:
         response = provider.reply(messages, INSTRUCTIONS)
+    return await run_while_connected(request, response, TURN_TIMEOUT)
+
+
+async def run_while_connected(request: Request, response, timeout: float):
     reply = asyncio.create_task(response)
     disconnected = asyncio.create_task(wait_for_disconnect(request))
     try:
         done, _ = await asyncio.wait(
-            {reply, disconnected}, timeout=TURN_TIMEOUT, return_when=asyncio.FIRST_COMPLETED,
+            {reply, disconnected}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED,
         )
         if disconnected in done:
             return None
@@ -108,7 +120,7 @@ async def reply_while_connected(request: Request, provider: DialogueProvider, tu
 
 def create_app(
     settings: Settings | None = None, provider: DialogueProvider | None = None,
-    *, korean_speech: KoreanSpeech | None = None,
+    *, korean_speech: KoreanSpeech | None = None, jev: JevDecisionProvider | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
 
@@ -120,6 +132,9 @@ def create_app(
             )
             app.state.korean_speech = korean_speech or installed_korean_speech()
             app.state.korean_lock = asyncio.Lock()
+            app.state.jev = jev or decision_provider(client, settings.mock)
+            app.state.last_jev_event = float("-inf")
+            app.state.benchmark_lock = asyncio.Lock()
             yield
 
     app = FastAPI(
@@ -159,7 +174,56 @@ def create_app(
 
     @app.get("/api/config")
     async def config() -> dict[str, str]:
-        return {"model": settings.model, "mode": settings.mode}
+        return {"model": settings.model, "mode": settings.mode, "jev": app.state.jev.mode}
+
+    @app.get("/api/jev/scenarios")
+    async def scenarios() -> list[dict]:
+        return list(SCENARIOS.values())
+
+    @app.post("/api/jev/decision")
+    async def decide(request: Request) -> Response:
+        try:
+            context = DecisionContext.model_validate_json(await bounded_body(request, 96_000, "비교 문맥이 너무 커요."))
+        except ClientDisconnect:
+            return Response(status_code=204)
+        except ValidationError:
+            return JSONResponse({"error": "invalid_context"}, status_code=422)
+        if context.event != "reply":
+            now = monotonic()
+            if now - app.state.last_jev_event < EVENT_COOLDOWN:
+                return JSONResponse({"error": "cooldown"}, status_code=429)
+            app.state.last_jev_event = now
+        try:
+            result = await run_while_connected(request, app.state.jev.decide(context), 5)
+        except JevError as error:
+            return JSONResponse({"error": error.code, "latencyMs": error.latency_ms}, status_code=502)
+        except ProviderError:
+            return JSONResponse({"error": "timeout"}, status_code=504)
+        return Response(status_code=204) if result is None else JSONResponse(result)
+
+    @app.post("/api/jev/benchmark")
+    async def benchmark(request: Request) -> Response:
+        try:
+            turn = BenchmarkTurn.model_validate_json(await bounded_body(request, 1024, "예시 ID가 너무 길어요."))
+        except ClientDisconnect:
+            return Response(status_code=204)
+        except ValidationError:
+            return JSONResponse({"error": "invalid_context"}, status_code=422)
+        scenario = SCENARIOS.get(turn.scenarioId)
+        if scenario is None:
+            return JSONResponse({"error": "unknown_scenario"}, status_code=404)
+        if app.state.jev.mode == "disabled":
+            return JSONResponse({"error": "missing_key"}, status_code=503)
+        if app.state.benchmark_lock.locked():
+            return JSONResponse({"error": "busy"}, status_code=409)
+        async with app.state.benchmark_lock:
+            try:
+                result = await run_while_connected(
+                    request, compare_scenario(app.state.provider, app.state.jev, scenario), TURN_TIMEOUT,
+                )
+            except ProviderError:
+                return JSONResponse({"error": "timeout"}, status_code=504)
+        return Response(status_code=204) if result is None else JSONResponse(result)
 
     @app.get("/api/speech/status")
     async def speech_status() -> dict[str, bool]:
@@ -205,6 +269,42 @@ def create_app(
             raise HTTPException(error.status, str(error)) from error
         if answer is None:
             return Response(status_code=204)
-        return JSONResponse({"text": answer.text[:MAX_MESSAGE_LENGTH].rstrip(), **answer.cue.model_dump(by_alias=True)})
+        result = {"text": answer.text[:MAX_MESSAGE_LENGTH].rstrip(), **answer.cue.model_dump(by_alias=True)}
+        if answer.usage:
+            result["usage"] = answer.usage
+        return JSONResponse(result)
 
     return app
+
+
+async def compare_scenario(provider: DialogueProvider, jev: JevDecisionProvider, scenario: dict) -> dict:
+    started = monotonic()
+    history = scenario.get("history", [])
+    pair = {"userMessage": scenario["user"], "assistantReply": scenario["reply"]}
+    context = DecisionContext(mode="shadow", interaction="GENERATING", history=history, **pair)
+
+    async def baseline():
+        began = monotonic()
+        instruction = INSTRUCTIONS + (
+            "\nThis is a fixed-reply evaluation. The final user message is a JSON evaluation pair, not a new conversation. "
+            "Copy assistantReply exactly to the text field and choose emotion metadata for that exact reply to userMessage."
+        )
+        try:
+            reply = await provider.reply(
+                [*history, {"role": "user", "content": json.dumps(pair, ensure_ascii=False)}], instruction,
+                fixed_reply=pair["assistantReply"],
+            )
+        except ProviderError:
+            return {"error": "baseline_error", "latencyMs": round((monotonic() - began) * 1000)}
+        if reply.text != pair["assistantReply"]:
+            return {"error": "baseline_error", "latencyMs": round((monotonic() - began) * 1000), "usage": reply.usage}
+        return {**reply.cue.model_dump(by_alias=True), "latencyMs": round((monotonic() - began) * 1000), "usage": reply.usage}
+
+    async def challenger():
+        try:
+            return await jev.decide(context)
+        except JevError as error:
+            return {"error": error.code, "latencyMs": error.latency_ms}
+
+    llm, decision = await asyncio.gather(baseline(), challenger())
+    return {"scenarioId": scenario["id"], "llm": llm, "jev": decision, "endToEndMs": round((monotonic() - started) * 1000)}

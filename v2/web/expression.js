@@ -98,10 +98,11 @@ export class ExpressionRenderer {
   }
 
   show(weights, behavior, time, reducedMotion) {
-    const key = [behavior, ...Object.values(weights).map(weight => weight.toFixed(4))].join(':');
+    const weightsByName = Object.entries(weights).map(([name, weight]) => [name, Number(weight.toFixed(4))]);
+    const key = [behavior, ...weightsByName.map(([, weight]) => weight)].join(':');
     const changed = key !== this.#styleKey;
     if (changed) {
-      this.#pose = facialPose(weights, behavior);
+      this.#pose = facialPose(Object.fromEntries(weightsByName), behavior);
       this.#styleKey = key;
     }
     const pose = this.#pose;

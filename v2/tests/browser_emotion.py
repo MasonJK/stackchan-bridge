@@ -10,7 +10,7 @@ from v2.tests.browser_perception import open_camera_simulator
 
 
 def open_playground(page):
-    page.locator("#emotion-playground summary").click()
+    page.locator("#emotion-playground > summary").click()
 
 
 def apply_emotion(page, name, intensity, duration="hold"):
@@ -220,7 +220,7 @@ def send_text(page, text):
 
 def observe_cues(page):
     page.evaluate("""async () => {
-      const {BehaviorRenderer} = await import('/assets/behavior.js');
+      const {BehaviorRenderer} = await import('/assets/behavior.js?v=2.4-b2');
       const setEmotion = BehaviorRenderer.prototype.setEmotion;
       window.observedCues = [];
       BehaviorRenderer.prototype.setEmotion = function(cue) {
