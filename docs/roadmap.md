@@ -1,38 +1,31 @@
 # GitHub development roadmap
 
-Create one GitHub issue per milestone. Use branches and pull requests to keep development history reviewable.
+Track each milestone and reproducible bugs through GitHub Issues. Open feature branches and pull requests for changes.
 
-## Milestone 0 — local chat activity prototype ✅
+## Milestone 0 · ChatGPT Web and simulator
 
-- [x] FastAPI event API + strict single-conversation selection
-- [x] WebSocket updates and manual simulator
-- [x] Experimental ChatGPT Web Chrome extension
-- [x] Initial automated tests and CI workflow
-- [ ] Validate browser extension against your own ChatGPT tab on Windows
+- [x] FastAPI broker, single-conversation selection, and local WebSocket
+- [x] Chrome extension with a selected-document observer and metadata-only events
+- [x] Expressions and animated pan/tilt in the simulator
+- [x] Automated API and browser-fixture coverage
+- [ ] Run the README scenario in signed-in Chrome on Windows 11, including a second conversation and a duplicate tab
 
-## Milestone 1 — Desktop source adapters
+## Milestone 1 · Desktop source adapters
 
-- [ ] Determine and verify documented Codex Desktop lifecycle hook events supported by installed version
-- [ ] Codex event adapter and state transitions; test real Desktop conversation
-- [ ] Determine capabilities and limitations of Claude Desktop **Code** versus **Chat**
-- [ ] Claude Code hook adapter and state transitions; test real Desktop conversation
-- [ ] Graceful `UNKNOWN`/fallback when the source cannot expose response-start events
+- [x] Review supported Codex and Claude Desktop integration surfaces
+- [ ] Validate Codex lifecycle hooks in two local Desktop threads
+- [ ] Validate Claude lifecycle hooks in the Desktop Code tab
+- [ ] Implement one adapter using lifecycle metadata and explicit fallback for missing phases
+- [ ] Confirm any supported activity API for the Claude Desktop Chat tab before adding an adapter
 
-## Milestone 2 — Robot adapter
+## Milestone 2 · Physical robot adapter
 
-- [ ] Verify official M5Stack K151 firmware, compatible MOD Gallery, and supported connection path
-- [ ] Implement robot output contract: set_expression, bounded pan/tilt motion, stop
-- [ ] Pairing/authentication before any networked control
-- [ ] Reproduce simulator states on physical Stack-chan
-- [ ] Record hardware safety limits and perform low-speed tests
+- [ ] Verify K151 firmware and supported control transport
+- [ ] Implement the robot command interface with calibrated pan/tilt limits and stop behavior
+- [ ] Implement authenticated pairing before exposing networked control
+- [ ] Validate expressions and low-speed movements on physical hardware
 
-## Milestone 3 — extensibility
+## Milestone 3 · Extensibility
 
-- [ ] Persistent target list and explicit session-to-device mappings
-- [ ] Multiple chats with explicit priority/foreground logic
-- [ ] Calibrated gesture library and idle behavior variation
-- [ ] Reliable message delivery, reconnect behavior, watchdog, telemetry
-
-## Definition of done for v0.1
-
-A single user-selected ChatGPT **web** conversation triggers meaningful, distinct preview states. Other chats do not affect it. No private chat content leaves the browser extension.
+- [ ] Add explicit session-to-device mappings and a persistent target list
+- [ ] Extend gesture variety and evaluate multiple-conversation arbitration

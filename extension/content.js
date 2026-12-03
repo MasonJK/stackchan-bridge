@@ -1,86 +1,135 @@
-// Prototype heuristic: UI markup may change without notice.
-// Only sends status labels. Never sends message text, cookies, or session tokens.
+// Injected into the explicitly selected main document. Inspect only UI structure.
 (() => {
-  const chatId = () => location.pathname.match(/^\/c\/([a-zA-Z0-9-]+)\/?$/)?.[1] || null;
-  const stopSelector = [
+  if (globalThis.stackchanBridgeContent) return;
+  globalThis.stackchanBridgeContent = true;
+
+  const STOP = [
     'button[data-testid="stop-button"]',
     'button[data-testid="stop-button-chatgpt"]',
-    'button[aria-label*="Stop generating"]',
-    'button[aria-label*="Stop response"]',
-    'button[aria-label*="중지"]'
+    'button[aria-label="Stop"]',
+    'button[aria-label="Stop generating"]',
+    'button[aria-label="Stop response"]',
+    'button[aria-label="Stop streaming"]',
+    'button[aria-label="중지"]',
+    'button[aria-label="응답 중지"]',
+    // Current ChatGPT uses the square Stop icon in the primary composer action.
+    'button.size-token-button-composer[type="button"]:has(svg.icon-primary-action > path[d^="M4.5 5.75C4.5 5.05964"])',
   ].join(',');
-  const assistantSelector='[data-message-author-role="assistant"]';
-  let currentId=chatId();
-  let state='WAITING_USER';
-  let turnStart=0;
-  let seenStop=false;
-  let responseStarted=false;
-  let priorAssistantCount=0;
-  let priorLength=0;
-  let lastSentAt=0;
-  let scheduled=false;
+  const READY = [
+    'button[data-testid="send-button"]',
+    'button[data-testid="composer-speech-button"]',
+    'button[data-testid="voice-mode-button"]',
+    'button[aria-label="Start voice mode"]',
+  ].join(',');
+  const COMPOSER_READY = `${READY}, button[type="submit"], button[data-composer-voice-start]`;
+  const SIDE_CHAT = '[data-app-shell-focus-area="right-panel"], [data-rail-chat-transcript]';
+  const HEARTBEAT_MS = 5000;
+  let observation;
 
-  function metrics() {
-    const list=document.querySelectorAll(assistantSelector);
-    const last=list.length ? list[list.length-1] : null;
-    // Length is calculated locally solely to infer streaming; text is not sent.
-    return {count:list.length,length:last ? (last.textContent||'').length : 0};
+  function visible(element) {
+    return element.getClientRects().length > 0 && !element.closest('[aria-hidden="true"], [inert]') &&
+      getComputedStyle(element).visibility === 'visible';
   }
-  function send(next) {
-    const now=Date.now();
-    if(next!==state || now-lastSentAt>7000) {
-      state=next;lastSentAt=now;
-      chrome.runtime.sendMessage({type:'activity',state:next},()=>{
-        // Ignore errors when bridge is not running.
-        void chrome.runtime.lastError;
-      });
-    }
+
+  function composer() {
+    const forms = Array.from(document.querySelectorAll('form[data-chatgpt-composer]'))
+      .filter(form => visible(form) && !form.closest(SIDE_CHAT));
+    if (forms.length) return forms.length === 1 ? forms[0] : null;
+    const legacyInput = document.getElementById('prompt-textarea');
+    return legacyInput && visible(legacyInput) && !legacyInput.closest(SIDE_CHAT)
+      ? legacyInput.closest('form') ?? document : null;
   }
-  function inspect() {
-    const id=chatId();
-    if(id!==currentId) {
-      currentId=id;turnStart=0;seenStop=false;responseStarted=false;
-      const fresh=metrics();priorAssistantCount=fresh.count;priorLength=fresh.length;
-      send('WAITING_USER');
-    }
-    if(!id) return;
-    const stopping=Boolean(document.querySelector(stopSelector));
-    const now=metrics();
-    if(stopping && !seenStop) {
-      seenStop=true;turnStart=turnStart||Date.now();responseStarted=false;
-      priorAssistantCount=now.count;priorLength=now.length;
-    }
-    if(turnStart && (now.count>priorAssistantCount || (now.count===priorAssistantCount && now.length>priorLength))) {
-      responseStarted=true;
-    }
-    priorAssistantCount=now.count;priorLength=now.length;
-    if(stopping) send(responseStarted ? 'RESPONDING' : 'THINKING');
-    else if(turnStart && Date.now()-turnStart>400) {
-      turnStart=0;seenStop=false;responseStarted=false;send('WAITING_USER');
-    } else if(!turnStart) send('WAITING_USER');
+
+  function hasControl(scope, selector) {
+    return Array.from(scope.querySelectorAll(selector)).some(
+      control => visible(control) && !control.closest(SIDE_CHAT),
+    );
   }
-  function queueInspect() {
-    if(scheduled) return;
-    scheduled=true;
-    setTimeout(()=>{scheduled=false;inspect();},260);
-  }
-  function submitted(event) {
-    if(!chatId()) return;
-    // This is a best-effort early signal, not a ChatGPT-internal event API.
-    const target=event.target;
-    if(event.type==='keydown') {
-      if(event.key!=='Enter'||event.shiftKey||event.isComposing) return;
-      if(!target?.closest?.('[contenteditable="true"],textarea')) return;
-    } else if(event.type==='click') {
-      if(!target?.closest?.('button[data-testid="send-button"],button[aria-label="Send message"],button[aria-label="전송"]')) return;
+
+  function observe(conversationId, observationId) {
+    const routeMatches = () => location.pathname.match(
+      /^\/c\/([a-zA-Z0-9-]{1,160})\/?$/
+    )?.[1] === conversationId;
+    if (!routeMatches()) return false;
+
+    let state;
+    let queued;
+
+    function send(next, detached = false) {
+      chrome.runtime.sendMessage({type: 'activity', observationId, state: next, detached})
+        .then(result => {
+          if (result?.accepted === false && observation?.id === observationId) stop();
+        })
+        .catch(() => {
+          // The heartbeat retries after a transient connection failure.
+        });
     }
-    const now=metrics();priorAssistantCount=now.count;priorLength=now.length;
-    turnStart=Date.now();seenStop=false;responseStarted=false;send('THINKING');
-    setTimeout(queueInspect,400);
+
+    function inspect(heartbeat = false) {
+      if (!routeMatches()) {
+        detach();
+        return;
+      }
+
+      const form = composer();
+      let next = 'IDLE';
+      if (form && hasControl(form, STOP)) {
+        next = 'THINKING';
+      } else if (form && hasControl(form, form === document ? READY : COMPOSER_READY)) {
+        next = 'WAITING_USER';
+      }
+
+      if (heartbeat || next !== state) {
+        state = next;
+        send(next);
+      }
+    }
+
+    function stop() {
+      observer.disconnect();
+      clearTimeout(queued);
+      clearInterval(heartbeat);
+      window.removeEventListener('pagehide', detach);
+      observation = undefined;
+    }
+
+    function detach() {
+      stop();
+      send('IDLE', true);
+    }
+
+    const observer = new MutationObserver(() => {
+      if (queued !== undefined) return;
+      queued = setTimeout(() => {
+        queued = undefined;
+        inspect();
+      }, 90);
+    });
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: [
+        'data-testid', 'data-composer-voice-start', 'data-chatgpt-composer', 'type', 'd',
+        'aria-label', 'aria-hidden', 'hidden', 'inert', 'class',
+      ],
+    });
+    const heartbeat = setInterval(() => inspect(true), HEARTBEAT_MS);
+    window.addEventListener('pagehide', detach);
+
+    observation = {id: observationId, stop};
+    inspect();
+    return true;
   }
-  document.addEventListener('keydown',submitted,true);
-  document.addEventListener('click',submitted,true);
-  new MutationObserver(queueInspect).observe(document.documentElement,{subtree:true,childList:true,characterData:true});
-  setInterval(inspect,2000);
-  inspect();
+
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (sender.id !== chrome.runtime.id) return;
+    if (message.type === 'observe') {
+      observation?.stop();
+      respond(observe(message.conversationId, message.observationId));
+    } else if (message.type === 'stop' && observation?.id === message.observationId) {
+      observation.stop();
+      respond(true);
+    }
+  });
 })();

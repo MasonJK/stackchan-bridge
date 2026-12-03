@@ -1,102 +1,67 @@
 # Stack-chan Bridge
 
-**Conversation-scoped activity → embodied behavior**, starting with a browser-only prototype for the M5Stack Stack-chan K151.
+Stack-chan Bridge turns activity from one selected ChatGPT Web conversation into robot expressions and head motion in a local browser simulator. The prototype runs on Windows 11 with Python and Chrome. It needs no LLM API key or physical robot.
 
-> Status: **v0.1 prototype**, not a finished K151 integration. The server and web dashboard run on a PC. The experimental Chrome extension detects ChatGPT **web** UI activity heuristically. ChatGPT Desktop, Codex Desktop, Claude Desktop, and the physical K151 are **not yet connected**.
+## Run on Windows 11
 
-## What works today
-
-- Select a ChatGPT Web conversation by its `/c/<conversation_id>` URL or via the Chrome extension popup.
-- Accept `THINKING`, `RESPONDING`, `WAITING_USER`, `IDLE`, `ERROR` events **only for the selected conversation**.
-- Preview animated robot behavior in a local 2D dashboard. These are **illustrations, not measured motor trajectories**.
-- Stream the selected conversation's state over a local WebSocket.
-- Manually test every state without an actual chat or robot.
-- Avoid sending chat message contents to the bridge. The extension may inspect DOM text length **locally** to infer streaming, but transmits only the conversation ID and state.
-
-## Quick start — Windows PowerShell
-
-Requires Python 3.10+ and Chrome (for the optional browser extension).
+Requires Python 3.10+ and a current version of Chrome. From the project directory in PowerShell:
 
 ```powershell
-cd stackchan-bridge
-py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
-python -m stackchan_bridge
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m stackchan_bridge
 ```
 
-Visit **http://127.0.0.1:8765**. The dashboard offers manual state selection and an SVG robot preview.
+Open [the simulator](http://127.0.0.1:8765). Use the manual state controls to preview behavior without a conversation.
 
-Run tests in a second PowerShell terminal:
+## Connect a ChatGPT Web conversation
+
+1. With the server running, open `chrome://extensions`, enable **Developer mode**, and use **Load unpacked** to load this project's `extension/` directory.
+2. Open or create a regular ChatGPT Web conversation at `https://chatgpt.com/c/...`. The conversation must already have this URL when you connect it.
+3. In that tab, open the **Stack-chan Bridge** extension and click **이 채팅 연결**. Keep the conversation tab open and the simulator visible in another window.
+4. Send a benign test message. The simulator shows `THINKING` as long as the main composer has a recognized Stop control, including while text appears. It shows `WAITING_USER` when the composer is ready for the next message.
+5. Send a message in a second conversation without connecting it. The simulator should keep showing activity for the first conversation. Switch the target by connecting from the second tab, or use **연결 해제** to return to `IDLE`.
+
+Pasting a URL into the simulator selects the identifier. The simulator shows `IDLE` until an event source sends an update. To start the Chrome detector, use the extension popup in that conversation's tab. Pasting the same URL again preserves an active observation.
+
+After updating the project, restart the bridge and reload the Stack-chan extension on `chrome://extensions`. Refresh the simulator and ChatGPT tabs, then connect the conversation again. When the popup detects an older background worker, it shows a button to open the extension list. The server terminal shows `POST /api/events` when the extension is sending activity updates.
+
+### Current limitations
+
+- Activity is inferred from the visible composer controls in regular `/c/...` text chats. The simulator shows `IDLE` when the relevant controls are unavailable. Very fast turns may finish between checks.
+- Reloading the selected tab, leaving its conversation, or restarting the bridge requires reconnecting through the popup. Closing, suspending, or heavily throttling the tab can leave the last state visible until the heartbeat times out, normally within 26 seconds.
+- The simulator visualizes pan and tilt. Physical K151 control, Codex Desktop, Claude Desktop, and ChatGPT Desktop have no active adapters in this milestone. See [desktop integration research](docs/desktop-integrations.md).
+
+## Run the tests
 
 ```powershell
-.\.venv\Scripts\Activate.ps1
-pytest -q
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
-## ChatGPT **web** experiment
-
-1. Keep the bridge server running on your PC.
-2. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select this project's `extension/` folder.
-3. Open the desired conversation at `https://chatgpt.com/c/...` in **Chrome**.
-4. Click the **Stack-chan Bridge** extension icon, then **이 채팅 연결**.
-5. Open `http://127.0.0.1:8765` in another tab and send a new ChatGPT message. The robot preview may change from THINKING to RESPONDING to WAITING_USER.
-6. Switch to another conversation; its events should **not** alter the selected target's state.
-
-**Caveat:** this is a best-effort DOM observer, **not** an official ChatGPT event API. UI updates can break selectors or make the first response token difficult to detect. It does **not** attach to the native ChatGPT Desktop app; copying a Desktop conversation's ID does not grant event access.
-
-A pasted URL in the dashboard **selects a target only**; live ChatGPT Web monitoring still requires selecting that same conversation through the extension popup.
-
-## Project shape
-
-```text
-stackchan-bridge/
-├── .github/workflows/ci.yml
-├── docs/
-│   ├── architecture.md
-│   ├── requirements.md
-│   └── roadmap.md
-├── extension/          # experimental Chrome content observer
-├── src/stackchan_bridge/
-│   ├── app.py           # single-target event broker
-│   └── __main__.py      # 127.0.0.1:8765 server
-├── tests/
-└── web/index.html      # 2D face / head motion demo
-```
-
-## API
-
-- `GET /api/health` — bridge health and simulation status.
-- `POST /api/target` — `{"provider":"chatgpt_web","conversation_id":"..."}` selects one target.
-- `DELETE /api/target` — disconnects the target.
-- `POST /api/events` — `{"provider":"chatgpt_web","conversation_id":"...","state":"THINKING"}`.
-- `GET /api/state` — current selection and state.
-- `WS /ws/state` — pushes state updates to simulator clients.
-
-Supported provider identifiers in the schema: `chatgpt_web`, `codex`, `claude_code`, `demo`. **Only `chatgpt_web` and manual `demo` have working event sources in v0.1.** The others are reserved for future adapters.
-
-## Security and privacy
-
-- The server binds to **127.0.0.1** only. It has **no authentication**. Do not port-forward it or expose it to a LAN/the Internet.
-- Never paste API keys or authentication cookies into the extension or project files.
-- Chat text is neither transmitted nor persisted; events contain a source, conversation ID, and state only.
-- Do not commit `.env`, tokens, personal transcripts, or local logs.
-- Future networked K151 support requires authenticated pairing and a hardened transport. A conversation ID is a selector, **not a credential**.
-
-## GitHub development workflow
-
-Create a **private**, **empty** repository named `stackchan-bridge` in your own GitHub account. From the project folder:
+The optional browser test uses Chrome for Testing and a synthetic page with ChatGPT-like controls. Stop any running bridge first so the test can start its own server on port 8765.
 
 ```powershell
-git init -b main
-git add .
-git commit -m "Initial Stack-chan conversation bridge prototype"
-git remote add origin https://github.com/YOUR_GITHUB_USERNAME/stackchan-bridge.git
-git push -u origin main
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,browser]"
+.\.venv\Scripts\python.exe -m playwright install --no-shell chromium
+.\.venv\Scripts\python.exe -m pytest -q tests/browser_chatgpt.py
 ```
 
-For each feature, use a short branch and pull request, e.g. `feat/codex-desktop-adapter`. The CI workflow runs automated tests on commits and pull requests. Create a GitHub issue for each milestone in [`docs/roadmap.md`](docs/roadmap.md).
+## Local API
 
-## Scope of this first step
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/health` | Process health and hardware connection status |
+| `GET /api/state` | Current target, state, update time, and robot command |
+| `POST /api/target` | Select a `provider` and `conversation_id`, with an optional `observation_id` |
+| `DELETE /api/target` | Clear the selection and return to `IDLE` |
+| `POST /api/events` | Submit a target and `state`, with its `observation_id` when bound |
+| `POST /api/demo` | Preview a `state` in demo mode |
+| `WS /ws/state` | Latest state and robot command, streamed to clients |
 
-The goal is **select one conversation + detect its activity + animate a robot preview**. We deliberately have **not** built an Agent scheduler, LLM orchestration, speech output, K151 firmware, or real servo interface. See the docs for the next milestones and the distinction between a conversation ID and a live event stream.
+The API recognizes `chatgpt_web`, `codex`, `claude_code`, and `demo`. Only ChatGPT Web and manual demo mode have event sources today. See the [architecture](docs/architecture.md) and [requirements](docs/requirements.md) for the event contract.
+
+The bridge publishes `IDLE`, `THINKING`, and `WAITING_USER`. For older clients, incoming `RESPONDING` maps to `THINKING`, and incoming `UNKNOWN` or `ERROR` maps to `IDLE`.
+
+The extension sends the provider, conversation ID, observation ID, and state to the loopback bridge. It inspects structural browser UI signals without reading message text, cookies, or authentication tokens. The API is unauthenticated and binds to `127.0.0.1`. Keep it on loopback and avoid port forwarding or a public proxy.
+
+For development, use a GitHub issue, a feature branch, and a pull request. See the [contribution guide](CONTRIBUTING.md) and [roadmap](docs/roadmap.md).

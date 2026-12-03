@@ -1,6 +1,10 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8" />
-<style>body{font:14px system-ui;min-width:265px;padding:14px;color:#213044}h2{font-size:16px;margin:0 0 10px}button{border:0;padding:9px 12px;border-radius:7px;cursor:pointer;background:#246be8;color:white;margin:3px}#disconnect{background:#ebedf1;color:#34465a}#status{line-height:1.6;overflow-wrap:anywhere}</style></head>
+<style>body{font:14px system-ui;min-width:275px;padding:14px;color:#213044}h2{font-size:16px;margin:0 0 10px}button{border:0;padding:9px 12px;border-radius:7px;cursor:pointer;background:#246be8;color:white;margin:3px}button.secondary{background:#ebedf1;color:#34465a}#status{line-height:1.6;overflow-wrap:anywhere}</style></head>
 <body><h2>Stack-chan Bridge</h2><p id="status">Checking current tab...</p>
-<button id="connect">이 채팅 연결</button><button id="disconnect">연결 해제</button>
+<div id="worker-update" hidden>
+  <p role="status">이전 버전의 확장 코드가 실행 중이에요. Chrome 확장 목록에서 Stack-chan 카드의 ↻를 눌러 주세요.</p>
+  <button id="manage-extensions" class="secondary">Chrome 확장 목록 열기</button>
+</div>
+<button id="connect">이 채팅 연결</button><button id="disconnect" class="secondary">연결 해제</button>
 <p style="font-size:11px;color:#768090">Local-only · No conversation text sent</p>
 <script src="popup.js"></script></body></html>

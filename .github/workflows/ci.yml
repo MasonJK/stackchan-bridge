@@ -4,15 +4,35 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  python-tests:
-    runs-on: ubuntu-latest
+  api:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: '3.10'
       - name: Install
         run: python -m pip install -e '.[dev]'
-      - name: Test
-        run: pytest -q
+      - name: Test API and state
+        run: python -m pytest -q
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: python -m pip install -e '.[dev,browser]'
+      - name: Install Chrome for Testing
+        run: python -m playwright install --with-deps --no-shell chromium
+      - name: Test the extension through the simulator
+        run: python -m pytest -q tests/browser_chatgpt.py
