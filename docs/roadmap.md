@@ -49,3 +49,4 @@ Track each milestone and reproducible bugs through GitHub Issues. Open feature b
 - [x] Pure turn machine (`idle`, `listening`, `thinking`, `speaking`, `interrupted`, `error`) with barge-in, echo suppression, and a mock voice script
 - [x] Offline tests that a barge-in stops playback, drops a stale reply, and does not store audio
 - [ ] Accept on Windows 11 Chrome with a real microphone: barge-in, stop versus interrupt, and that speaker audio alone does not start a user turn
+- [ ] Read the on-screen stage timings from a real Korean utterance, and confirm a local CUDA device with `nvidia-smi` if GPU recognition is enabled. Accuracy and GPU speed are not measured in this repo.

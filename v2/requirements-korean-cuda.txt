@@ -1,0 +1,5 @@
+# Optional CUDA 12 runtime for faster-whisper on Windows. Not installed by requirements-korean.txt.
+# The wheels are large, about 1.3 GB together. A CUDA 13 toolkit does not replace the CUDA 12 DLLs.
+nvidia-cublas-cu12>=12.4,<13
+nvidia-cudnn-cu12>=9,<10
+nvidia-cuda-nvrtc-cu12>=12.4,<13

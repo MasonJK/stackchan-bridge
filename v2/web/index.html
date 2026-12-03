@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StackChan V2.4-C.1</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/styles.css?v=2.6-turn">
+  <link rel="stylesheet" href="/assets/styles.css?v=2.7-stt">
 </head>
 <body>
   <header class="top">
@@ -302,6 +302,53 @@
         <button id="recognition-mode" class="quiet" type="button" hidden></button>
       </div>
       <p class="voice-notice" id="local-korean-status" role="status" hidden>PC에서 한국어 받아쓰기 사용 중</p>
+      <details id="stt-settings" class="stt-settings">
+        <summary>한국어 받아쓰기 설정</summary>
+        <p class="stt-help">기본값은 이전과 같아요. base, CPU, int8, 한국어 고정, 빔 3, VAD 켜짐, 이 PC에서 인식. 합성 한국어를 CPU로 잰 오류는 base 3.4%, small 6.1%, medium 4.7%, large-v3 5.2%예요. 더 큰 모델이 더 정확하다고 보지 않았어요. 모델은 실제 마이크 녹음으로 고르고, 먼저 말 한 번의 시간으로 지연을 보세요. RTX 3060 12GB에는 large-v3 float16 가중치가 들어가지만, 그 카드의 속도와 실제 마이크 정확도는 재지 않았어요. CUDA를 쓸 수 없으면 안내가 나오고 CPU로 바뀌지 않아요.</p>
+        <p id="stt-settings-status" role="status"></p>
+        <form id="stt-settings-form">
+          <label>모델
+            <select id="stt-model"></select>
+          </label>
+          <label>장치
+            <select id="stt-device"></select>
+          </label>
+          <label>연산
+            <select id="stt-compute"></select>
+          </label>
+          <label><input id="stt-language-fixed" type="checkbox" checked> 언어를 한국어로 고정</label>
+          <label>첫 힌트
+            <input id="stt-prompt" type="text" maxlength="224" autocomplete="off" placeholder="비워 두면 넣지 않아요">
+          </label>
+          <label>빔 크기
+            <input id="stt-beam" type="number" min="1" max="10" value="3">
+          </label>
+          <label><input id="stt-vad" type="checkbox" checked> VAD</label>
+          <label>받아쓰기 위치
+            <select id="stt-backend">
+              <option value="local">이 PC</option>
+              <option value="remote">다른 PC</option>
+            </select>
+          </label>
+          <label>주소
+            <input id="stt-host" type="text" value="127.0.0.1" maxlength="253" autocomplete="off" spellcheck="false">
+          </label>
+          <label>포트
+            <input id="stt-port" type="number" min="1" max="65535" value="8770">
+          </label>
+          <label><input id="stt-allow-remote" type="checkbox"> 루프백이 아닌 주소 허용</label>
+          <label>토큰
+            <input id="stt-token" type="password" maxlength="256" autocomplete="off" placeholder="비워 두면 유지">
+          </label>
+          <label><input id="stt-clear-token" type="checkbox"> 토큰 지우기</label>
+          <button id="stt-apply" class="quiet" type="submit">설정 적용</button>
+        </form>
+      </details>
+      <details id="voice-timing" class="voice-timing" open>
+        <summary>말 한 번의 시간</summary>
+        <p>소리 파일은 저장하지 않아요. 최근 다섯 번은 이 탭 메모리에만 있어요. 모의 목소리도 같은 칸을 써요. 이 숫자는 이 브라우저에서 잰 시간이고, GPU 속도나 한국어 정확도는 아니에요.</p>
+        <ol id="voice-timing-list"></ol>
+      </details>
       <div class="settings voice-picker" id="voice-picker">
         <label class="sr-only" for="voice-language">재생 언어</label>
         <select id="voice-language">
@@ -337,6 +384,6 @@
       </details>
     </section>
   </main>
-  <script type="module" src="/assets/app.js?v=2.6-turn"></script>
+  <script type="module" src="/assets/app.js?v=2.7-stt"></script>
 </body>
 </html>

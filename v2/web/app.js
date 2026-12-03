@@ -11,9 +11,11 @@ import {attachOpenAIDiagnostics} from './openai-diagnostics.js';
 import {attachPersonaCheck} from './persona-view.js?v=2.4-c.1';
 import {RecognitionOptions} from './recognition-options.js';
 import {BrowserSpeech} from './speech.js';
-import {createTurnSession} from './turn-session.js?v=2.6-turn';
+import {attachSttSettings} from './stt-settings.js?v=2.7-stt';
+import {createTurnSession} from './turn-session.js?v=2.7-stt';
 import {VisionInput} from './vision.js';
-import {attachVoiceMock} from './voice-mock.js?v=2.6-turn';
+import {attachVoiceMock} from './voice-mock.js?v=2.7-stt';
+import {attachVoiceTiming} from './voice-timing.js?v=2.7-stt';
 import {VoicePicker} from './voice-picker.js';
 
 const byId = id => document.getElementById(id);
@@ -61,6 +63,7 @@ const activities = {
 
 let playback = null;
 let hasHistory = false;
+let speechBackend = 'local';
 
 const interaction = new Interaction((state, error) => {
   byId('state').textContent = state;
@@ -112,7 +115,11 @@ function updateMicrophoneOptions() {
   notice.hidden = unavailable.length === 0;
   autoSend.disabled = !local && !speech.canListen;
   byId('recognition-options').hidden = local || !speech.canListen;
-  byId('local-korean-status').hidden = !local;
+  const koreanStatus = byId('local-korean-status');
+  koreanStatus.hidden = !local;
+  koreanStatus.textContent = speechBackend === 'remote'
+    ? '다른 PC의 Whisper로 한국어를 받아쓰는 중'
+    : 'PC에서 한국어 받아쓰기 사용 중';
   updateControls();
 }
 
@@ -132,10 +139,15 @@ function updateControls() {
   vision.update(interaction.busy);
 }
 
+const voiceTiming = attachVoiceTiming(byId('voice-timing'));
+attachSttSettings(byId('stt-settings'), config => {
+  speechBackend = config.backend === 'remote' ? 'remote' : 'local';
+  updateMicrophoneOptions();
+});
 const turn = createTurnSession({
   interaction, conversation, speech, koreanSpeech, recognitionOptions, vision, jev, voicePicker,
   openaiDiagnostics, input, autoSend, tts, language, activity, useKorean: useKoreanSpeech,
-  updateControls, now: () => performance.now(),
+  updateControls, now: () => performance.now(), timing: voiceTiming,
 });
 
 function userStop(keepDraft = true) {
@@ -270,7 +282,7 @@ async function showModel() {
         get utterances() { return turn.utterances; },
         get simulate() { return turn.simulate; },
         set simulate(value) { turn.simulate = value; },
-        play: text => import('./voice-mock.js?v=2.6-turn').then(mod => mod.playInterruption(turn, text)),
+        play: text => import('./voice-mock.js?v=2.7-stt').then(mod => mod.playInterruption(turn, text)),
       };
     }
     else if (mode === 'missing_key') indicator.textContent = `${model} · API 키 필요`;
