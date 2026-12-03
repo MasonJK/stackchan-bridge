@@ -57,6 +57,12 @@ class DialogueProvider(Protocol):
         ...
 
 
+def _english_request(text: str) -> bool:
+    hangul = sum(1 for char in text if "가" <= char <= "힣")
+    latin = sum(1 for char in text if "A" <= char <= "Z" or "a" <= char <= "z")
+    return hangul == 0 and latin >= 8
+
+
 class MockProvider:
     async def reply(
         self, messages: list[dict[str, str]], instructions: str, *,
@@ -67,13 +73,16 @@ class MockProvider:
             text = fixed_reply
         elif image:
             text = "카메라 이미지 한 장이 도착했어요. 지금은 이미지 연결을 확인하는 모의 모드예요."
+        elif _english_request(messages[-1]["content"]):
+            current = messages[-1]["content"][:80]
+            text = f"You said ‘{current}’. I am StackChan, a small desk companion."
         else:
             current = messages[-1]["content"][:100]
             if len(messages) > 1:
                 previous = messages[-3]["content"][:100]
-                text = f"아까는 ‘{previous}’라고 했고, 이번에는 ‘{current}’라고 했네!"
+                text = f"아까는 ‘{previous}’라고 했고, 이번에는 ‘{current}’라고 했네! 나 스택찬이야."
             else:
-                text = f"‘{current}’라고 했구나! 더 이야기해 줘."
+                text = f"‘{current}’라고 했구나! 나 스택찬이야."
         return DialogueReply(text, EmotionCue(emotion="calm", intensity=.55, durationMs=3000))
 
 

@@ -20,23 +20,30 @@ from starlette.requests import ClientDisconnect
 from .jev import DecisionContext, EVENT_COOLDOWN, JevDecisionProvider, JevError, StrictInput, decision_provider
 from .jev_experiment import Experiment, prepare_study
 from .jev_policy import SoftThresholds
-from .local_stt import AUDIO_CONTENT_TYPES, MAX_AUDIO_BYTES, KoreanSpeech, SpeechError, installed_korean_speech
+from .local_stt import AUDIO_CONTENT_TYPES, MAX_AUDIO_BYTES, KoreanSpeech, SpeechError, device_status
+from .speech_runtime import call_transcribe, resolve_speech
+from .stt_config import SttConfigError, SttSettings, apply_update
+from .memory import MAX_SUMMARY_CHARS, with_summary
 from .openai_errors import retry_header, safe_identifier
+from .persona import INSTRUCTIONS
+from .persona_check import run_check
 from .providers import DialogueProvider, MockProvider, OpenAIProvider, ProviderError, Settings
 from .replies import DialogueReply
 
 PORT = 8766
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
-INSTRUCTIONS = (ROOT / "character.txt").read_text(encoding="utf-8")
 TURN_TIMEOUT = 45
+PERSONA_TIMEOUT = 400
 MAX_MESSAGE_LENGTH = 4000
 MAX_MESSAGES = 33
 IMAGE_PREFIX = "data:image/jpeg;base64,"
 MAX_IMAGE_BYTES = 384 * 1024
 MAX_IMAGE_LENGTH = len(IMAGE_PREFIX) + 4 * ((MAX_IMAGE_BYTES + 2) // 3)
 # Allow the full text window even when JSON encodes supplementary characters as surrogate pairs.
-MAX_TURN_BYTES = MAX_MESSAGES * (MAX_MESSAGE_LENGTH * 12 + 100) + MAX_IMAGE_LENGTH + 1024
+MAX_TURN_BYTES = (
+    MAX_MESSAGES * (MAX_MESSAGE_LENGTH * 12 + 100) + MAX_SUMMARY_CHARS * 12 + MAX_IMAGE_LENGTH + 1024
+)
 SCENARIOS = {item["id"]: item for item in json.loads((ROOT / "jev_scenarios.json").read_text(encoding="utf-8"))}
 
 
@@ -58,6 +65,7 @@ class Turn(BaseModel):
 
     messages: list[Message] = Field(min_length=1, max_length=MAX_MESSAGES)
     image: str | None = Field(default=None, max_length=MAX_IMAGE_LENGTH, repr=False)
+    summary: str | None = Field(default=None, max_length=MAX_SUMMARY_CHARS)
 
     @field_validator("messages")
     @classmethod
@@ -68,6 +76,18 @@ class Turn(BaseModel):
         ):
             raise ValueError("Expected alternating dialogue ending with a user message")
         return messages
+
+    @field_validator("summary")
+    @classmethod
+    def valid_summary(cls, summary: str | None) -> str | None:
+        if summary is None:
+            return None
+        cleaned = summary.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if not cleaned:
+            return None
+        if any(ord(char) < 32 and char not in "\n\t" for char in cleaned):
+            raise ValueError("summary contains control characters")
+        return cleaned
 
     @field_validator("image")
     @classmethod
@@ -98,10 +118,11 @@ async def wait_for_disconnect(request: Request) -> None:
 
 async def reply_while_connected(request: Request, provider: DialogueProvider, turn: Turn) -> DialogueReply | None:
     messages = [message.model_dump() for message in turn.messages]
+    instructions = with_summary(INSTRUCTIONS, turn.summary)
     if turn.image:
-        response = provider.reply(messages, INSTRUCTIONS, image=turn.image)
+        response = provider.reply(messages, instructions, image=turn.image)
     else:
-        response = provider.reply(messages, INSTRUCTIONS)
+        response = provider.reply(messages, instructions)
     return await run_while_connected(request, response, TURN_TIMEOUT)
 
 
@@ -126,8 +147,10 @@ async def run_while_connected(request: Request, response, timeout: float):
 def create_app(
     settings: Settings | None = None, provider: DialogueProvider | None = None,
     *, korean_speech: KoreanSpeech | None = None, jev: JevDecisionProvider | None = None,
+    stt_settings: SttSettings | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
+    stt_settings = stt_settings or SttSettings.from_env()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -135,7 +158,12 @@ def create_app(
             app.state.provider = provider or (
                 MockProvider() if settings.mock else OpenAIProvider(settings, client)
             )
-            app.state.korean_speech = korean_speech or installed_korean_speech()
+            if korean_speech is not None:
+                app.state.korean_speech = korean_speech
+                app.state.stt_error = ""
+            else:
+                app.state.korean_speech, app.state.stt_error = resolve_speech(stt_settings)
+            app.state.stt_settings = stt_settings
             app.state.korean_lock = asyncio.Lock()
             app.state.jev = jev or decision_provider(client, settings.mock)
             app.state.last_jev_event = float("-inf")
@@ -287,15 +315,49 @@ def create_app(
                 return JSONResponse({"error": "timeout"}, status_code=504)
         return Response(status_code=204) if result is None else JSONResponse(result)
 
+    def speech_payload() -> dict:
+        current = app.state.stt_settings
+        return current.public(
+            korean_ready=app.state.korean_speech is not None,
+            device_error="" if current.backend == "remote" else device_status(current),
+            config_error=app.state.stt_error,
+        )
+
     @app.get("/api/speech/status")
     async def speech_status() -> dict[str, bool]:
         return {"korean_ready": app.state.korean_speech is not None}
+
+    @app.get("/api/speech/settings")
+    async def speech_settings() -> dict:
+        return speech_payload()
+
+    @app.post("/api/speech/settings")
+    async def update_speech_settings(request: Request) -> Response:
+        try:
+            raw = await bounded_body(request, 8_000, "받아쓰기 설정이 너무 커요.")
+            payload = json.loads(raw)
+        except ClientDisconnect:
+            return Response(status_code=204)
+        except (json.JSONDecodeError, UnicodeError):
+            raise HTTPException(422, "받아쓰기 설정 값을 확인해 주세요.") from None
+        if not isinstance(payload, dict):
+            raise HTTPException(422, "받아쓰기 설정 값을 확인해 주세요.")
+        try:
+            updated = apply_update(app.state.stt_settings, payload)
+        except SttConfigError as error:
+            raise HTTPException(422, str(error)) from error
+        recognizer, error = resolve_speech(updated)
+        app.state.stt_settings = updated
+        app.state.korean_speech = recognizer
+        app.state.stt_error = error
+        return JSONResponse(speech_payload())
 
     @app.post("/api/speech/transcribe")
     async def transcribe(request: Request) -> Response:
         recognizer = app.state.korean_speech
         if recognizer is None:
-            raise HTTPException(503, "PC에 한국어 인식 모델을 설치하고 서버를 다시 시작해 주세요.")
+            detail = app.state.stt_error or "PC에 한국어 인식 모델을 설치하고 서버를 다시 시작해 주세요."
+            raise HTTPException(503, detail)
 
         try:
             recording = await bounded_body(request, MAX_AUDIO_BYTES, "녹음이 너무 길어요. 짧게 다시 말해 주세요.")
@@ -303,18 +365,41 @@ def create_app(
             return Response(status_code=204)
         if not recording:
             raise HTTPException(422, "녹음된 음성이 없어요.")
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
 
         lock = app.state.korean_lock
         if lock.locked():
             raise HTTPException(429, "기존 한국어 인식이 끝난 후 다시 시도해 주세요.")
+        started = monotonic()
         try:
             async with lock:
-                text = await run_in_threadpool(recognizer.transcribe, bytes(recording))
+                text = await run_in_threadpool(call_transcribe, recognizer, bytes(recording), content_type)
         except SpeechError as error:
             raise HTTPException(error.status, str(error)) from error
         except (ImportError, OSError, RuntimeError, ValueError) as error:
             raise HTTPException(503, "PC의 한국어 인식 엔진을 실행할 수 없어요. 설치를 확인해 주세요.") from error
-        return JSONResponse({"text": text[:MAX_MESSAGE_LENGTH].rstrip()})
+        elapsed = int((monotonic() - started) * 1000)
+        return JSONResponse({"text": text[:MAX_MESSAGE_LENGTH].rstrip(), "inferenceMs": elapsed})
+
+    @app.post("/api/persona/check")
+    async def persona_check(request: Request) -> Response:
+        try:
+            raw = await bounded_body(request, 256, "점검 요청이 너무 커요.")
+        except ClientDisconnect:
+            return Response(status_code=204)
+        if raw.strip() not in (b"", b"{}"):
+            raise HTTPException(422, "점검 요청 형식을 확인해 주세요.")
+        try:
+            report = await run_while_connected(request, run_check(app.state.provider), PERSONA_TIMEOUT)
+        except ProviderError:
+            return JSONResponse({"error": "timeout"}, status_code=504)
+        if report is None:
+            return Response(status_code=204)
+        report["mode"] = settings.mode
+        report["modeLabel"] = {"mock": "모의 모델", "openai": "OpenAI", "missing_key": "키 없음"}.get(
+            settings.mode, settings.mode,
+        )
+        return JSONResponse(report)
 
     @app.post("/api/reply")
     async def reply(request: Request) -> Response:

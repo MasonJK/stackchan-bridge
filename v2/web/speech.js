@@ -112,7 +112,9 @@ export class BrowserSpeech {
       function deadline(message, delay) {
         clearTimeout(timer);
         timer = setTimeout(() => {
-          settle(new Error(message));
+          const error = new Error(message);
+          error.code = message.startsWith('음성 인식 결과가') ? 'transcribe-timeout' : 'listen-timeout';
+          settle(error);
           stopRecognition('abort');
         }, delay);
       }
@@ -150,10 +152,16 @@ export class BrowserSpeech {
           onTranscript(segments.map(segment => segment[0].transcript).join(' ').trim());
         }
       };
-      recognition.onerror = event => settle(new Error(
-        speechErrors[event.error] ?? '음성을 인식하지 못했어요. 다시 시도해 주세요.',
-      ));
-      recognition.onend = () => settle(new Error(speechErrors['no-speech']));
+      recognition.onerror = event => {
+        const error = new Error(speechErrors[event.error] ?? '음성을 인식하지 못했어요. 다시 시도해 주세요.');
+        error.code = event.error || 'recognition';
+        settle(error);
+      };
+      recognition.onend = () => {
+        const error = new Error(speechErrors['no-speech']);
+        error.code = 'no-speech';
+        settle(error);
+      };
       deadline('마이크 사용 시간이 초과됐어요. 버튼을 누른 채 다시 말해 주세요.', LISTEN_TIMEOUT_MS);
       try {
         signal.throwIfAborted();
@@ -166,7 +174,7 @@ export class BrowserSpeech {
     return {finish, result};
   }
 
-  speak(text, {voice, language, signal, onStart}) {
+  speak(text, {voice, language, signal, onStart, onBoundary}) {
     const synthesis = window.speechSynthesis;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = language;
@@ -182,7 +190,7 @@ export class BrowserSpeech {
         settled = true;
         clearTimeout(timer);
         signal.removeEventListener('abort', abort);
-        utterance.onstart = utterance.onend = utterance.onerror = null;
+        utterance.onstart = utterance.onend = utterance.onerror = utterance.onboundary = null;
         if (error) reject(error);
         else resolve();
       }
@@ -205,6 +213,10 @@ export class BrowserSpeech {
         clearTimeout(timer);
         timer = timeout('음성 재생 시간이 초과됐어요.', Math.max(45_000, Math.min(240_000, text.length * 250)));
         onStart();
+      };
+      utterance.onboundary = event => {
+        if (settled || !onBoundary) return;
+        onBoundary((event.charIndex || 0) + (event.charLength || 0));
       };
       utterance.onend = () => settle();
       utterance.onerror = () => settle(new Error('음성 재생에 실패했어요. Windows의 음성 설정을 확인해 주세요.'));

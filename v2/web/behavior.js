@@ -2,7 +2,7 @@ import {mountRobotModel} from './robot-model.js';
 import {EmotionController} from './emotion.js';
 import {replayFrames, STEP_MS} from './experiment-replay.js';
 import {ExpressionRenderer} from './expression.js';
-import {MotionController} from './motion.js?v=2.4-b2';
+import {MotionController} from './motion.js?v=2.5-motion';
 
 const poses = {
   IDLE: 'idle',
@@ -10,6 +10,7 @@ const poses = {
   TRANSCRIBING: 'transcribe',
   GENERATING: 'generate',
   SPEAKING: 'speak',
+  INTERRUPTED: 'listen',
   ERROR: 'error',
 };
 
@@ -21,6 +22,7 @@ export class BehaviorRenderer {
   #displayedMood = '';
   #displayedPose = '';
   #preview = null;
+  #motionPreview = null;
 
   constructor(robot) {
     this.robot = robot;
@@ -32,7 +34,8 @@ export class BehaviorRenderer {
 
   show(state) {
     if (state !== 'IDLE') this.endReplay();
-    this.robot.dataset.behavior = poses[state];
+    this.robot.dataset.behavior = poses[state] ?? 'idle';
+    this.robot.dataset.turn = state;
   }
 
   look({yaw, pitch}) {
@@ -54,6 +57,11 @@ export class BehaviorRenderer {
     this.#motion.trigger({emotion: 'neutral', intensity: 0}, time, this.#emotion.read(time).sustain);
   }
 
+  previewMotion({activity = 'idle', seed = 1, ms = 8000} = {}) {
+    this.#motion.setSeed(seed);
+    this.#motionPreview = {activity, until: performance.now() + ms};
+  }
+
   #render = time => {
     if (this.#preview) {
       const clip = this.#preview;
@@ -69,7 +77,16 @@ export class BehaviorRenderer {
     } else {
       const mood = this.#emotion.read(time);
       const behavior = this.robot.dataset.behavior;
-      const pose = this.#motion.update(this.#gaze, mood, behavior === 'speak', time);
+      let activity = {
+        idle: 'idle', listen: 'listening', transcribe: 'thinking',
+        generate: 'thinking', speak: 'speaking', error: 'idle',
+      }[behavior] ?? 'idle';
+      if (this.#motionPreview && time >= this.#motionPreview.until) this.#motionPreview = null;
+      if (this.#motionPreview) activity = this.#motionPreview.activity;
+      this.robot.dataset.activity = activity;
+      const pose = this.#motion.update(this.#gaze, mood, behavior === 'speak' || activity === 'speaking', time, {
+        activity, reducedMotion: this.#motionPreference.matches,
+      });
       this.#paint(mood, pose, behavior, time, this.#motionPreference.matches);
     }
     requestAnimationFrame(this.#render);
@@ -90,6 +107,7 @@ export class BehaviorRenderer {
     if (!this.#preview) return;
     this.#preview.finish?.(false);
     this.#preview = null;
+    this.#motionPreview = null;
     this.#emotion = new EmotionController();
     this.#motion = new MotionController();
     delete this.robot.dataset.replay;
