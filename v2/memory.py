@@ -26,13 +26,17 @@ def clip(text: str, limit: int = LINE_CHARS) -> str:
     return flat[: limit - 1] + ELLIPSIS
 
 
+def _assistant_name(message: dict) -> str:
+    return "스택찬(끊김)" if message.get("interrupted") else "스택찬"
+
+
 def summarize_older(messages: list[dict], limit: int = SUMMARY_LIMIT) -> str:
     lines = []
     for index in range(0, len(messages), 2):
         user = clip(str(messages[index]["content"]))
         if index + 1 < len(messages):
             assistant = clip(str(messages[index + 1]["content"]))
-            lines.append(f"사용자: {user} / 스택찬: {assistant}")
+            lines.append(f"사용자: {user} / {_assistant_name(messages[index + 1])}: {assistant}")
         else:
             lines.append(f"사용자: {user}")
     while len(lines) > 1 and len("\n".join(lines)) > limit:

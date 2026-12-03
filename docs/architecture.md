@@ -88,6 +88,25 @@ Idle drift is a slow breath and a small gaze wander. It is reduced while a one-s
 
 The hardware window is the stated servo guidance with a software margin. It is not a measured range or speed from a physical Stack-chan. No robot adapter consumes the command yet. The simulator view and the motion-trace preview call this function. The trace is an 8 s timeline from rest, and the on-screen robot keeps using simulator degrees even when the trace shows the hardware profile.
 
+## V2 spoken turn-taking
+
+`v2/turn.py` and `v2/web/turn.js` are the same pure step: `(state, event, time) → (state, effects)`. Phases are `idle`, `listening`, `thinking`, `speaking`, `interrupted`, and `error`. The session in `turn-session.js` applies effects to the existing interaction, conversation, `/api/reply`, and browser speech objects. DOM and audio stay outside the step function.
+
+`INTERRUPTED` uses the listening pose, so a barge-in cuts `speechSynthesis` and the head motion returns through the listening `frameCommand` activity. One reply may be queued or speaking. A second reply for another turn is discarded, and the in-flight request is aborted with the previous operation.
+
+History policy:
+
+- Stop leaves the on-screen assistant text unchanged.
+- A barge-in before playback starts, or with no heard boundary, replaces that assistant turn with `(끊김)`.
+- A boundary short of the plan keeps the prefix plus `…(끊김)`. The index is the SpeechSynthesis UTF-16 boundary, not a measured audio duration.
+- A boundary at the end of the plan keeps the full line unmarked.
+
+The `interrupted` flag never leaves the tab. `Conversation.send` posts only `role` and `content`. `summarize_older` labels an interrupted assistant line `스택찬(끊김)` and leaves other lines unchanged, so the 16-turn window still applies.
+
+Echo handling is not acoustic echo cancellation. While `speaking`, and for 400 ms after a barge-in, recognition is ignored unless the event is an explicit user turn (the mic button or the mock barge control) or its level is at least 0.72. Chrome Web Speech does not report a microphone level, so a live barge-in is push-to-talk. Results after the button is held are tagged as a user turn, and speaker bleed can still be recognized. `no-speech` and `network` retry once. Permission failures and the 45 s listen / 8 s transcribe deadlines do not.
+
+`voice-mock.js` is mounted only when `/api/config` reports `mock`. Its scenario advances on timers. It does not call `getUserMedia`, `MediaRecorder`, or `/api/speech/transcribe`, and it does not write audio to storage. Typed replies still use `speechSynthesis`. Deadline timers inside the session are armed only for mock events, so the existing speech-fixture timeouts stay on the speech module's own clocks.
+
 ## OpenAI request limits and diagnostics
 
 The OpenAI provider classifies a 429 using the documented error body. Quota errors and unknown 429s stop immediately. A confirmed rate limit uses a shared request gate, honors a valid Retry-After value and exhausted-dimension reset hints, and otherwise uses bounded exponential backoff with jitter. The gate serializes OpenAI chat and benchmark requests through the cooldown. Disconnects cancel the request task and its sleep. A delay beyond the request budget returns the original diagnostic and retains the cooldown for later calls.

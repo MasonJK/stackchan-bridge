@@ -288,6 +288,31 @@ textarea { display: block; width: 100%; min-height: 58px; max-height: 180px; res
 .recognition-options button, .voice-picker button { min-height: 30px; padding-block: 4px; }
 .current-voice { flex-basis: 100%; color: #506b7c; overflow-wrap: anywhere; }
 .voice-notice { margin: -4px 17px 14px; color: #506b7c; font-size: .8rem; }
+.voice-mock { margin: 0 16px 14px; color: #466173; font-size: .82rem; }
+.voice-mock summary { cursor: pointer; width: fit-content; }
+.voice-mock > :not(summary) { margin-top: 6px; }
+.voice-mock label { display: flex; flex-direction: column; gap: 4px; }
+.voice-mock input { border: 1px solid #d7e3e7; border-radius: 6px; padding: 6px 8px; color: #17283a; }
+.voice-mock-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.voice-mock-actions button { min-height: 30px; }
+#voice-mock-log { color: #506b7c; min-height: 1.2em; }
+.stt-settings, .voice-timing { margin: 0 16px 14px; color: #466173; font-size: .82rem; }
+.stt-settings summary, .voice-timing summary { cursor: pointer; width: fit-content; }
+.stt-settings > :not(summary), .voice-timing > :not(summary) { margin-top: 6px; }
+.stt-help { color: #506b7c; }
+#stt-settings-status { min-height: 1.2em; color: #173246; }
+#stt-settings-form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+#stt-settings-form label { display: flex; flex-direction: column; gap: 4px; }
+#stt-settings-form label:has(input[type="checkbox"]) { flex-direction: row; align-items: center; }
+#stt-settings-form input, #stt-settings-form select { border: 1px solid #d7e3e7; border-radius: 6px; padding: 6px 8px; color: #17283a; background: #fff; }
+#stt-settings-form input[type="checkbox"] { accent-color: #176760; }
+#voice-timing-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+.timing-row { display: grid; grid-template-columns: 11.5rem 1fr; gap: 2px 8px; padding: 8px 10px; background: #f3faf8; border-radius: 8px; }
+.timing-row strong, .timing-note { grid-column: 1 / -1; }
+.timing-row strong { color: #173246; }
+.timing-note, .timing-empty { color: #506b7c; }
+.timing-live { outline: 1px solid #c7e4dc; }
+.message.interrupted .bubble { box-shadow: inset 3px 0 0 #c47a4a; }
 
 @media (max-width: 760px) {
   .layout { grid-template-columns: 1fr; }

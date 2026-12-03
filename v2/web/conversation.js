@@ -14,8 +14,11 @@ export function summarizeOlder(messages, limit = SUMMARY_LIMIT) {
   const lines = [];
   for (let index = 0; index < messages.length; index += 2) {
     const user = clip(messages[index].content);
-    if (index + 1 < messages.length) lines.push(`사용자: ${user} / 스택찬: ${clip(messages[index + 1].content)}`);
-    else lines.push(`사용자: ${user}`);
+    if (index + 1 < messages.length) {
+      const assistant = messages[index + 1];
+      const name = assistant.interrupted ? '스택찬(끊김)' : '스택찬';
+      lines.push(`사용자: ${user} / ${name}: ${clip(assistant.content)}`);
+    } else lines.push(`사용자: ${user}`);
   }
   while (lines.length > 1 && lines.join('\n').length > limit) lines.shift();
   const text = lines.join('\n');
@@ -31,6 +34,7 @@ export function windowedTurn(history, userText) {
 export class Conversation {
   #messages = [];
   #pending = null;
+  #open = false;
 
   constructor(onChange) {
     this.onChange = onChange;
@@ -46,7 +50,7 @@ export class Conversation {
     this.#notify('pending');
     try {
       const turn = windowedTurn(this.#messages, content);
-      const payload = {messages: turn.messages};
+      const payload = {messages: turn.messages.map(({role, content}) => ({role, content}))};
       if (turn.summary) payload.summary = turn.summary;
       if (image) payload.image = image;
       const response = await fetch('/api/reply', {
@@ -67,6 +71,7 @@ export class Conversation {
       const assistant = {role: 'assistant', content: data.text};
       this.#messages.push(user, assistant);
       this.#pending = null;
+      this.#open = true;
       this.#notify('reply');
       return data;
     } finally {
@@ -77,9 +82,31 @@ export class Conversation {
     }
   }
 
+  confirmReply() {
+    this.#open = false;
+  }
+
+  // True once, when a reply was pushed and the turn machine has not accepted it yet.
+  claimOpenReply() {
+    const open = this.#open;
+    this.#open = false;
+    return open;
+  }
+
+  // The spoken prefix replaces the full plan. The unspoken tail is not kept.
+  markPartial({content, interrupted}) {
+    const last = this.#messages.at(-1);
+    if (!last || last.role !== 'assistant') return;
+    last.content = content;
+    if (interrupted) last.interrupted = true;
+    else delete last.interrupted;
+    this.#notify('interrupt');
+  }
+
   clear() {
     this.#messages = [];
     this.#pending = null;
+    this.#open = false;
     this.#notify('clear');
   }
 
