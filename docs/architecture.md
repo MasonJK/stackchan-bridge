@@ -41,8 +41,8 @@ The same command can drive a future hardware adapter, which will own angle calib
 The standalone V2 character runs on port 8766. The manual playground calls `BehaviorRenderer.setEmotion({emotion: 'joy', intensity: 0.8, durationMs: 3000})`. The names are `neutral`, `joy`, `curiosity`, `surprise`, `concern`, and `calm`. A finite intensity is clamped to 0–1. The duration holds the reached expression for that many milliseconds after the transition. Omit it for the emotion's default hold, or pass `null` to keep the emotion until the next update. Call `setEmotion({emotion: 'neutral'})` or pass intensity 0 to ease back to the default pose. Interaction state transitions and camera activity leave the emotion timeline running.
 
 - `EmotionController` interpolates the current mix of emotions with configurable transition and release times. A new update starts from the visible mix, including during decay.
-- `ExpressionRenderer` morphs the existing SVG eyes, brows, and mouth and schedules brief blinks. The CSS speaking animation uses a mouth shape sized by the current emotion. The listening and thinking poses still apply.
-- `MotionController` interpolates gaze between camera samples, adds a weighted posture and one-shot gesture, and blends in speaking nods. It clamps the resulting simulator pose to ±30° yaw and ±19° pitch before writing to the 3D head joint. New gestures decay the preceding gesture's offset from its current pose. The base stays fixed.
+- `ExpressionRenderer` morphs the existing SVG eyes, brows, and mouth and schedules brief blinks. The CSS speaking animation uses a mouth shape sized by the current emotion. The listening and thinking eye poses still apply. Head angles for those states come from the shared motion command.
+- `MotionController` asks `frameCommand` for one pose per frame. Gaze, emotion posture, a one-shot gesture, the listening, thinking, and speaking loops, the speaking nod, and idle drift are added in visual degrees and then pass through `clampMotion` once. The simulator profile remains ±30° yaw and ±19° pitch. A second profile, `hardware`, keeps pitch inside the stated 5–85° servo guidance (45° is the midpoint of that window) and keeps yaw inside a conservative ±20° software cap. Both profiles also rate-limit the command. These hardware numbers are software guidance, not measured travel or speed of a physical robot. The 3D head always uses the simulator profile. See [expression and gesture motion](#v2-expression-and-gesture-motion).
 
 The simulator angle limits describe its visual pose. A physical adapter will need its own calibration and motor limits.
 
@@ -72,3 +72,43 @@ The replay sampler creates fresh emotion and motion controllers for every clip, 
 Pilot selection takes up to four rows per category by confidence and prior suppression. Reuse the exported evidence and threshold settings for each evaluator. Blind assignments balance the six policy orders in blocks and preserve the realized sequence in each anonymous session. Paired score differences apply only to fully rated trials. The approximate 95% descriptive interval uses the standard error of paired differences for ten or more trials. Repeated scenarios and evaluators may be correlated, so these intervals do not provide significance tests.
 
 The JEV-only benchmark bypasses GPT. Optional fixed-reply GPT comparison records sanitized failure categories and upstream status, with up to three bounded attempts for recoverable failures. Historical `baseline_error` entries without diagnostics remain unclassified. Imported B2 entries may lack score confidence. Explicit historical caps are recoverable where recorded, and the export flags these legacy rows.
+
+## V2 expression and gesture motion
+
+`frameCommand(state, time, cue)` in `v2/web/motion-frame.js` is the per-frame head command. `v2/motion_frame.py` is the same function for offline tests. The cue carries gaze, the current emotion mix, `speaking`, and an activity of `idle`, `listening`, `thinking`, or `speaking`. Emotion cues keep `intensity` and `durationMs`. A finite hold is capped at 6500 ms. `null` remains the manual hold. The same seed produces the same idle and state-loop phase.
+
+Idle drift is a slow breath and a small gaze wander. It is reduced while a one-shot gesture is moving and while the activity is listening or thinking, and it drops further while speaking. Reduced-motion preference removes idle, state loops, one-shot gestures, and the speaking nod. Gaze and the held emotion posture remain. Dialogue-state head motion comes from this command. The CSS `ponder` and `talk-head` animation names still mark generating and speaking for the existing checks, without adding a second unclamped rotation.
+
+`clampMotion` is the only limit. It maps the visual pose into a profile and then rate-limits it against the previous command, which starts at that profile's rest pose.
+
+| Profile | Yaw | Pitch | Software rate cap |
+| --- | --- | --- | --- |
+| `simulator` | ±30° visual | ±19° visual | 120°/s |
+| `hardware` | ±20° visual | 5–85° servo guidance, center 45° | 50°/s |
+
+The hardware window is the stated servo guidance with a software margin. It is not a measured range or speed from a physical Stack-chan. No robot adapter consumes the command yet. The simulator view and the motion-trace preview call this function. The trace is an 8 s timeline from rest, and the on-screen robot keeps using simulator degrees even when the trace shows the hardware profile.
+
+## V2 spoken turn-taking
+
+`v2/turn.py` and `v2/web/turn.js` are the same pure step: `(state, event, time) → (state, effects)`. Phases are `idle`, `listening`, `thinking`, `speaking`, `interrupted`, and `error`. The session in `turn-session.js` applies effects to the existing interaction, conversation, `/api/reply`, and browser speech objects. DOM and audio stay outside the step function.
+
+`INTERRUPTED` uses the listening pose, so a barge-in cuts `speechSynthesis` and the head motion returns through the listening `frameCommand` activity. One reply may be queued or speaking. A second reply for another turn is discarded, and the in-flight request is aborted with the previous operation.
+
+History policy:
+
+- Stop leaves the on-screen assistant text unchanged.
+- A barge-in before playback starts, or with no heard boundary, replaces that assistant turn with `(끊김)`.
+- A boundary short of the plan keeps the prefix plus `…(끊김)`. The index is the SpeechSynthesis UTF-16 boundary, not a measured audio duration.
+- A boundary at the end of the plan keeps the full line unmarked.
+
+The `interrupted` flag never leaves the tab. `Conversation.send` posts only `role` and `content`. `summarize_older` labels an interrupted assistant line `스택찬(끊김)` and leaves other lines unchanged, so the 16-turn window still applies.
+
+Echo handling is not acoustic echo cancellation. While `speaking`, and for 400 ms after a barge-in, recognition is ignored unless the event is an explicit user turn (the mic button or the mock barge control) or its level is at least 0.72. Chrome Web Speech does not report a microphone level, so a live barge-in is push-to-talk. Results after the button is held are tagged as a user turn, and speaker bleed can still be recognized. `no-speech` and `network` retry once. Permission failures and the 45 s listen / 8 s transcribe deadlines do not.
+
+`voice-mock.js` is mounted only when `/api/config` reports `mock`. Its scenario advances on timers. It does not call `getUserMedia`, `MediaRecorder`, or `/api/speech/transcribe`, and it does not write audio to storage. Typed replies still use `speechSynthesis`. Deadline timers inside the session are armed only for mock events, so the existing speech-fixture timeouts stay on the speech module's own clocks.
+
+## OpenAI request limits and diagnostics
+
+The OpenAI provider classifies a 429 using the documented error body. Quota errors and unknown 429s stop immediately. A confirmed rate limit uses a shared request gate, honors a valid Retry-After value and exhausted-dimension reset hints, and otherwise uses bounded exponential backoff with jitter. The gate serializes OpenAI chat and benchmark requests through the cooldown. Disconnects cancel the request task and its sleep. A delay beyond the request budget returns the original diagnostic and retains the cooldown for later calls.
+
+The loopback diagnostic endpoint exposes the active mode, model, key source and whether the key is loaded. Its explicit probe makes at most one short text-only request. Response diagnostics contain validated identifiers, rate-limit fields, and a sanitized summary. The benchmark owns pacing and stops on unresolved OpenAI 429s. Resuming uses the remaining work in the current tab and can request one missing model result without rerunning its counterpart. [OpenAI API errors](https://developers.openai.com/api/docs/guides/error-codes) · [Rate-limit guidance](https://developers.openai.com/api/docs/guides/rate-limits)

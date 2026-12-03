@@ -20,28 +20,37 @@ from starlette.requests import ClientDisconnect
 from .jev import DecisionContext, EVENT_COOLDOWN, JevDecisionProvider, JevError, StrictInput, decision_provider
 from .jev_experiment import Experiment, prepare_study
 from .jev_policy import SoftThresholds
-from .local_stt import AUDIO_CONTENT_TYPES, MAX_AUDIO_BYTES, KoreanSpeech, SpeechError, installed_korean_speech
+from .local_stt import AUDIO_CONTENT_TYPES, MAX_AUDIO_BYTES, KoreanSpeech, SpeechError, device_status
+from .speech_runtime import call_transcribe, resolve_speech
+from .stt_config import SttConfigError, SttSettings, apply_update
+from .memory import MAX_SUMMARY_CHARS, with_summary
+from .openai_errors import retry_header, safe_identifier
+from .persona import INSTRUCTIONS
+from .persona_check import run_check
 from .providers import DialogueProvider, MockProvider, OpenAIProvider, ProviderError, Settings
 from .replies import DialogueReply
 
 PORT = 8766
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
-INSTRUCTIONS = (ROOT / "character.txt").read_text(encoding="utf-8")
 TURN_TIMEOUT = 45
+PERSONA_TIMEOUT = 400
 MAX_MESSAGE_LENGTH = 4000
 MAX_MESSAGES = 33
 IMAGE_PREFIX = "data:image/jpeg;base64,"
 MAX_IMAGE_BYTES = 384 * 1024
 MAX_IMAGE_LENGTH = len(IMAGE_PREFIX) + 4 * ((MAX_IMAGE_BYTES + 2) // 3)
 # Allow the full text window even when JSON encodes supplementary characters as surrogate pairs.
-MAX_TURN_BYTES = MAX_MESSAGES * (MAX_MESSAGE_LENGTH * 12 + 100) + MAX_IMAGE_LENGTH + 1024
+MAX_TURN_BYTES = (
+    MAX_MESSAGES * (MAX_MESSAGE_LENGTH * 12 + 100) + MAX_SUMMARY_CHARS * 12 + MAX_IMAGE_LENGTH + 1024
+)
 SCENARIOS = {item["id"]: item for item in json.loads((ROOT / "jev_scenarios.json").read_text(encoding="utf-8"))}
 
 
 class BenchmarkTurn(StrictInput):
     scenarioId: str = Field(max_length=32)
     jevOnly: bool = False
+    gptOnly: bool = False
 
 
 class Message(BaseModel):
@@ -56,6 +65,7 @@ class Turn(BaseModel):
 
     messages: list[Message] = Field(min_length=1, max_length=MAX_MESSAGES)
     image: str | None = Field(default=None, max_length=MAX_IMAGE_LENGTH, repr=False)
+    summary: str | None = Field(default=None, max_length=MAX_SUMMARY_CHARS)
 
     @field_validator("messages")
     @classmethod
@@ -66,6 +76,18 @@ class Turn(BaseModel):
         ):
             raise ValueError("Expected alternating dialogue ending with a user message")
         return messages
+
+    @field_validator("summary")
+    @classmethod
+    def valid_summary(cls, summary: str | None) -> str | None:
+        if summary is None:
+            return None
+        cleaned = summary.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if not cleaned:
+            return None
+        if any(ord(char) < 32 and char not in "\n\t" for char in cleaned):
+            raise ValueError("summary contains control characters")
+        return cleaned
 
     @field_validator("image")
     @classmethod
@@ -96,10 +118,11 @@ async def wait_for_disconnect(request: Request) -> None:
 
 async def reply_while_connected(request: Request, provider: DialogueProvider, turn: Turn) -> DialogueReply | None:
     messages = [message.model_dump() for message in turn.messages]
+    instructions = with_summary(INSTRUCTIONS, turn.summary)
     if turn.image:
-        response = provider.reply(messages, INSTRUCTIONS, image=turn.image)
+        response = provider.reply(messages, instructions, image=turn.image)
     else:
-        response = provider.reply(messages, INSTRUCTIONS)
+        response = provider.reply(messages, instructions)
     return await run_while_connected(request, response, TURN_TIMEOUT)
 
 
@@ -124,8 +147,10 @@ async def run_while_connected(request: Request, response, timeout: float):
 def create_app(
     settings: Settings | None = None, provider: DialogueProvider | None = None,
     *, korean_speech: KoreanSpeech | None = None, jev: JevDecisionProvider | None = None,
+    stt_settings: SttSettings | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
+    stt_settings = stt_settings or SttSettings.from_env()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -133,11 +158,17 @@ def create_app(
             app.state.provider = provider or (
                 MockProvider() if settings.mock else OpenAIProvider(settings, client)
             )
-            app.state.korean_speech = korean_speech or installed_korean_speech()
+            if korean_speech is not None:
+                app.state.korean_speech = korean_speech
+                app.state.stt_error = ""
+            else:
+                app.state.korean_speech, app.state.stt_error = resolve_speech(stt_settings)
+            app.state.stt_settings = stt_settings
             app.state.korean_lock = asyncio.Lock()
             app.state.jev = jev or decision_provider(client, settings.mock)
             app.state.last_jev_event = float("-inf")
             app.state.benchmark_lock = asyncio.Lock()
+            app.state.previous_gpt_benchmark = float("-inf")
             yield
 
     app = FastAPI(
@@ -178,6 +209,33 @@ def create_app(
     @app.get("/api/config")
     async def config() -> dict[str, str]:
         return {"model": settings.model, "mode": settings.mode, "jev": app.state.jev.mode}
+
+    @app.get("/api/openai/diagnose")
+    async def openai_status() -> dict:
+        active = app.state.provider
+        config = {
+            "model": safe_identifier(settings.model), "mode": settings.mode, "keyLoaded": bool(settings.api_key),
+            "keySource": settings.key_source if settings.api_key else None, "structuredReplies": settings.structured_replies,
+        }
+        if isinstance(active, OpenAIProvider):
+            return {**active.diagnostic_config, "lastResponse": active.last_diagnostic}
+        return config
+
+    @app.post("/api/openai/diagnose")
+    async def probe_openai(request: Request) -> Response:
+        try:
+            await bounded_body(request, 256, "진단 요청이 너무 커요.")
+        except ClientDisconnect:
+            return Response(status_code=204)
+        if settings.mode != "openai" or not isinstance(app.state.provider, OpenAIProvider):
+            return JSONResponse({"error": settings.mode, "config": await openai_status()}, status_code=409)
+        try:
+            result = await run_while_connected(request, app.state.provider.diagnose(), 17)
+        except ProviderError:
+            return JSONResponse({"error": "timeout"}, status_code=504)
+        if result is None:
+            return Response(status_code=204)
+        return JSONResponse({"diagnostic": result, "config": await openai_status()})
 
     @app.get("/api/jev/scenarios")
     async def scenarios() -> list[dict]:
@@ -229,29 +287,77 @@ def create_app(
         scenario = SCENARIOS.get(turn.scenarioId)
         if scenario is None:
             return JSONResponse({"error": "unknown_scenario"}, status_code=404)
-        if app.state.jev.mode == "disabled":
+        if turn.jevOnly and turn.gptOnly:
+            return JSONResponse({"error": "invalid_context"}, status_code=422)
+        if not turn.gptOnly and app.state.jev.mode == "disabled":
             return JSONResponse({"error": "missing_key"}, status_code=503)
         if app.state.benchmark_lock.locked():
             return JSONResponse({"error": "busy"}, status_code=409)
+
+        async def paced_comparison():
+            if not turn.jevOnly:
+                delay = app.state.previous_gpt_benchmark + settings.benchmark_interval_ms / 1000 - monotonic()
+                if delay > 0:
+                    await asyncio.sleep(delay)
+            try:
+                return await compare_scenario(app.state.provider, app.state.jev, scenario,
+                                              jev_only=turn.jevOnly, gpt_only=turn.gptOnly)
+            finally:
+                if not turn.jevOnly:
+                    app.state.previous_gpt_benchmark = monotonic()
+
         async with app.state.benchmark_lock:
             try:
                 result = await run_while_connected(
-                    request, compare_scenario(app.state.provider, app.state.jev, scenario, jev_only=turn.jevOnly),
-                    TURN_TIMEOUT,
+                    request, paced_comparison(), TURN_TIMEOUT + settings.benchmark_interval_ms / 1000,
                 )
             except ProviderError:
                 return JSONResponse({"error": "timeout"}, status_code=504)
         return Response(status_code=204) if result is None else JSONResponse(result)
 
+    def speech_payload() -> dict:
+        current = app.state.stt_settings
+        return current.public(
+            korean_ready=app.state.korean_speech is not None,
+            device_error="" if current.backend == "remote" else device_status(current),
+            config_error=app.state.stt_error,
+        )
+
     @app.get("/api/speech/status")
     async def speech_status() -> dict[str, bool]:
         return {"korean_ready": app.state.korean_speech is not None}
+
+    @app.get("/api/speech/settings")
+    async def speech_settings() -> dict:
+        return speech_payload()
+
+    @app.post("/api/speech/settings")
+    async def update_speech_settings(request: Request) -> Response:
+        try:
+            raw = await bounded_body(request, 8_000, "받아쓰기 설정이 너무 커요.")
+            payload = json.loads(raw)
+        except ClientDisconnect:
+            return Response(status_code=204)
+        except (json.JSONDecodeError, UnicodeError):
+            raise HTTPException(422, "받아쓰기 설정 값을 확인해 주세요.") from None
+        if not isinstance(payload, dict):
+            raise HTTPException(422, "받아쓰기 설정 값을 확인해 주세요.")
+        try:
+            updated = apply_update(app.state.stt_settings, payload)
+        except SttConfigError as error:
+            raise HTTPException(422, str(error)) from error
+        recognizer, error = resolve_speech(updated)
+        app.state.stt_settings = updated
+        app.state.korean_speech = recognizer
+        app.state.stt_error = error
+        return JSONResponse(speech_payload())
 
     @app.post("/api/speech/transcribe")
     async def transcribe(request: Request) -> Response:
         recognizer = app.state.korean_speech
         if recognizer is None:
-            raise HTTPException(503, "PC에 한국어 인식 모델을 설치하고 서버를 다시 시작해 주세요.")
+            detail = app.state.stt_error or "PC에 한국어 인식 모델을 설치하고 서버를 다시 시작해 주세요."
+            raise HTTPException(503, detail)
 
         try:
             recording = await bounded_body(request, MAX_AUDIO_BYTES, "녹음이 너무 길어요. 짧게 다시 말해 주세요.")
@@ -259,18 +365,41 @@ def create_app(
             return Response(status_code=204)
         if not recording:
             raise HTTPException(422, "녹음된 음성이 없어요.")
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
 
         lock = app.state.korean_lock
         if lock.locked():
             raise HTTPException(429, "기존 한국어 인식이 끝난 후 다시 시도해 주세요.")
+        started = monotonic()
         try:
             async with lock:
-                text = await run_in_threadpool(recognizer.transcribe, bytes(recording))
+                text = await run_in_threadpool(call_transcribe, recognizer, bytes(recording), content_type)
         except SpeechError as error:
             raise HTTPException(error.status, str(error)) from error
         except (ImportError, OSError, RuntimeError, ValueError) as error:
             raise HTTPException(503, "PC의 한국어 인식 엔진을 실행할 수 없어요. 설치를 확인해 주세요.") from error
-        return JSONResponse({"text": text[:MAX_MESSAGE_LENGTH].rstrip()})
+        elapsed = int((monotonic() - started) * 1000)
+        return JSONResponse({"text": text[:MAX_MESSAGE_LENGTH].rstrip(), "inferenceMs": elapsed})
+
+    @app.post("/api/persona/check")
+    async def persona_check(request: Request) -> Response:
+        try:
+            raw = await bounded_body(request, 256, "점검 요청이 너무 커요.")
+        except ClientDisconnect:
+            return Response(status_code=204)
+        if raw.strip() not in (b"", b"{}"):
+            raise HTTPException(422, "점검 요청 형식을 확인해 주세요.")
+        try:
+            report = await run_while_connected(request, run_check(app.state.provider), PERSONA_TIMEOUT)
+        except ProviderError:
+            return JSONResponse({"error": "timeout"}, status_code=504)
+        if report is None:
+            return Response(status_code=204)
+        report["mode"] = settings.mode
+        report["modeLabel"] = {"mock": "모의 모델", "openai": "OpenAI", "missing_key": "키 없음"}.get(
+            settings.mode, settings.mode,
+        )
+        return JSONResponse(report)
 
     @app.post("/api/reply")
     async def reply(request: Request) -> Response:
@@ -284,7 +413,11 @@ def create_app(
         try:
             answer = await reply_while_connected(request, app.state.provider, turn)
         except ProviderError as error:
-            raise HTTPException(error.status, str(error)) from error
+            if not error.diagnostic:
+                raise HTTPException(error.status, str(error)) from error
+            delay = error.diagnostic.get("waitSeconds", error.diagnostic.get("retryAfterSeconds"))
+            return JSONResponse({"detail": str(error), "diagnostic": error.diagnostic}, status_code=error.status,
+                                headers=retry_header(delay) if error.category == "rate_limit" else {})
         if answer is None:
             return Response(status_code=204)
         result = {"text": answer.text[:MAX_MESSAGE_LENGTH].rstrip(), **answer.cue.model_dump(by_alias=True)}
@@ -296,7 +429,8 @@ def create_app(
 
 
 async def compare_scenario(
-    provider: DialogueProvider, jev: JevDecisionProvider, scenario: dict, *, jev_only: bool = False,
+    provider: DialogueProvider, jev: JevDecisionProvider, scenario: dict, *,
+    jev_only: bool = False, gpt_only: bool = False,
 ) -> dict:
     started = monotonic()
     history = scenario.get("history", [])
@@ -310,23 +444,17 @@ async def compare_scenario(
             "\nThis is a fixed-reply evaluation. The final user message is a JSON evaluation pair, not a new conversation. "
             "Copy assistantReply exactly to the text field and choose emotion metadata for that exact reply to userMessage."
         )
-        for attempt, backoff in enumerate((.4, .8, None), 1):
-            remaining = 24 - (monotonic() - began)
-            try:
-                reply = await asyncio.wait_for(
-                    provider.reply(messages, instruction, fixed_reply=pair["assistantReply"]), timeout=min(8, remaining),
-                )
-                if reply.text != pair["assistantReply"]:
-                    raise ProviderError("고정 답변이 달라졌어요.", category="parsing")
-            except (ProviderError, asyncio.TimeoutError) as error:
-                failure = error if isinstance(error, ProviderError) else ProviderError("", category="timeout")
-                if failure.recoverable and backoff is not None and remaining > backoff:
-                    await asyncio.sleep(backoff)
-                    continue
-                return {"error": "baseline_error", "category": failure.category, "upstreamStatus": failure.upstream_status,
-                        "attempts": attempt, "latencyMs": round((monotonic() - began) * 1000)}
-            return {**reply.cue.model_dump(by_alias=True), "latencyMs": round((monotonic() - began) * 1000),
-                    "attempts": attempt, "usage": reply.usage}
+        try:
+            reply = await asyncio.wait_for(provider.reply(messages, instruction, fixed_reply=pair["assistantReply"]), timeout=24)
+            if reply.text != pair["assistantReply"]:
+                raise ProviderError("고정 답변이 달라졌어요.", category="parsing", attempts=reply.attempts)
+        except (ProviderError, asyncio.TimeoutError) as error:
+            failure = error if isinstance(error, ProviderError) else ProviderError("", category="timeout")
+            return {"error": "baseline_error", "category": failure.category, "upstreamStatus": failure.upstream_status,
+                    "attempts": failure.attempts, "diagnostic": failure.diagnostic,
+                    "latencyMs": round((monotonic() - began) * 1000)}
+        return {**reply.cue.model_dump(by_alias=True), "latencyMs": round((monotonic() - began) * 1000),
+                "attempts": reply.attempts, "usage": reply.usage}
 
     async def challenger():
         try:
@@ -336,6 +464,8 @@ async def compare_scenario(
 
     if jev_only:
         llm, decision = None, await challenger()
+    elif gpt_only:
+        llm, decision = await baseline(), None
     else:
         llm, decision = await asyncio.gather(baseline(), challenger())
     return {"scenarioId": scenario["id"], "llm": llm, "jev": decision, "endToEndMs": round((monotonic() - started) * 1000)}

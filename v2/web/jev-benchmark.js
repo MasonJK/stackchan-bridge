@@ -1,6 +1,8 @@
 import {applyDecision, canReplay, decisionRequest, problem} from './jev-view.js';
 import {attachExperiment} from './experiment-view.js';
 
+const PAUSE_ERRORS = new Set(['quota', 'rate_limit', 'unknown_429']);
+
 function safeUsage(usage) {
   return Object.fromEntries(['input_tokens', 'output_tokens', 'cost']
     .filter(key => Number.isFinite(usage?.[key])).map(key => [key, usage[key]]));
@@ -15,13 +17,13 @@ function cue(value) {
 function baselineFailure(value) {
   if (value?.error !== 'baseline_error') return undefined;
   const categories = ['missing_key', 'authentication', 'rate_limit', 'timeout', 'network', 'unavailable',
-    'unsupported', 'parsing', 'provider_error'];
+    'unsupported', 'parsing', 'provider_error', 'quota', 'unknown_429', 'project_access'];
   return {
     error: 'baseline_error',
     category: categories.includes(value.category) ? value.category : undefined,
     upstreamStatus: Number.isInteger(value.upstreamStatus) && value.upstreamStatus >= 100 && value.upstreamStatus <= 599
       ? value.upstreamStatus : undefined,
-    attempts: Number.isInteger(value.attempts) && value.attempts >= 1 && value.attempts <= 3 ? value.attempts : undefined,
+    attempts: Number.isInteger(value.attempts) && value.attempts >= 0 && value.attempts <= 3 ? value.attempts : undefined,
   };
 }
 
@@ -62,10 +64,20 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
     samples: () => [...lastResults.values()], isBusy: () => Boolean(batch) || isBusy(), beforeExperimentReplay,
   });
 
+  const hasJev = result => canReplay(result?.jev?.decision ?? result?.jev?.prediction, true);
+  const hasGpt = result => canReplay(result?.llm);
+  const unfinished = () => scenarios.filter(({id}) => {
+    const entry = lastResults.get(id);
+    return !hasGpt(entry) || !hasJev(entry);
+  }).map(({id}) => id);
+
   function update() {
     const selected = lastResults.get(choice.value);
     const enabled = enable.checked && !enable.disabled && scenarios.length > 0 && !batch;
-    single.disabled = all.disabled = capture.disabled = !enabled;
+    single.disabled = capture.disabled = !enabled;
+    const remaining = unfinished().length;
+    all.disabled = !enabled || !remaining;
+    all.textContent = remaining === scenarios.length ? '56건 비교' : `미완료 ${remaining}건 이어서`;
     stop.disabled = !batch;
     choice.disabled = Boolean(batch);
     replayLlm.disabled = !canReplay(selected?.llm) || Boolean(batch);
@@ -78,7 +90,8 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
     if (!recording.checked) return;
     const eventRecord = {
       at: new Date().toISOString(), scenarioId, event, mode, source, endToEndMs,
-      llm: llm && {...cue(llm), ...baselineFailure(llm), latencyMs: llm.latencyMs, usage: safeUsage(llm.usage), attempts: llm.attempts},
+      llm: llm && {...cue(llm), ...baselineFailure(llm), latencyMs: llm.latencyMs, usage: safeUsage(llm.usage),
+        attempts: llm.attempts, diagnostic: llm.diagnostic},
       jev: jev && {prediction: cue(jev.prediction), decision: cue(jev.decision), error: jev.error,
         latencyMs: jev.latencyMs, usage: safeUsage(jev.usage), confidence: jev.confidence,
         probabilities: jev.probabilities, scoreConfidence: jev.scoreConfidence, faceDetected: jev.faceDetected,
@@ -112,38 +125,52 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
     }
   }
 
-  async function run(ids, jevOnly = false) {
+  async function run(ids, jevOnly = false, resume = false) {
     if (batch || !enable.checked || enable.disabled || isBusy()) return;
     const current = new AbortController();
     batch = current;
     update();
     let completed = 0;
     let failed = 0;
+    let paused;
     try {
       for (const id of ids) {
         current.signal.throwIfAborted();
         if (isBusy()) break;
         status.textContent = `비교 중 ${completed + 1} / ${ids.length}`;
-        const payload = jevOnly ? {scenarioId: id, jevOnly: true} : {scenarioId: id};
+        const previous = lastResults.get(id);
+        const payload = {scenarioId: id};
+        if (jevOnly || (resume && hasGpt(previous))) payload.jevOnly = true;
+        else if (resume && hasJev(previous)) payload.gptOnly = true;
         const result = await decisionRequest('/api/jev/benchmark', payload, current.signal);
         current.signal.throwIfAborted();
         choice.value = id;
         if (result.error) {
           failed++;
           const comparison = {scenarioId: id, source: 'benchmark', jev: {error: result.error}};
-          lastResults.set(id, comparison);
+          if (!previous) lastResults.set(id, comparison);
           record(comparison);
           showComparison(comparison);
           break;
         }
-        const comparison = {...result, source: 'benchmark'};
+        const comparison = {
+          ...result, source: 'benchmark',
+          llm: payload.jevOnly ? previous?.llm : result.llm,
+          jev: payload.gptOnly ? previous?.jev : result.jev,
+        };
         lastResults.set(id, comparison);
         record(comparison);
         showScenario();
-        failed += Number(Boolean(result.jev.error || result.llm?.error));
+        failed += Number(Boolean(result.jev?.error || result.llm?.error));
         completed++;
+        if (PAUSE_ERRORS.has(result.llm?.category)) {
+          paused = result.llm.diagnostic?.message ?? problem(result.llm.category);
+          break;
+        }
       }
-      status.textContent = `${completed}건 비교 완료 · 실패 ${failed}건`;
+      status.textContent = paused
+        ? `GPT 비교 중지 · ${paused} · 미완료 ${unfinished().length}건`
+        : `${completed}건 비교 완료 · 실패 ${failed}건`;
     } catch {
       status.textContent = current.signal.aborted ? `비교 중지 · ${completed}건 완료` : problem('network');
     } finally {
@@ -198,7 +225,7 @@ export function attachBenchmark(panel, renderer, isBusy, replayed, showCompariso
   choice.addEventListener('change', () => { renderer.endReplay(); showScenario(); });
   upload.addEventListener('change', () => void loadResults());
   single.addEventListener('click', () => void run([choice.value]));
-  all.addEventListener('click', () => void run(scenarios.map(scenario => scenario.id)));
+  all.addEventListener('click', () => void run(unfinished(), false, true));
   capture.addEventListener('click', () => void run(scenarios.map(scenario => scenario.id), true));
   stop.addEventListener('click', () => batch?.abort());
   replayLlm.addEventListener('click', () => replay('llm'));

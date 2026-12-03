@@ -33,7 +33,8 @@ def test_korean_transcription_uses_bounded_audio_on_the_local_origin():
         endpoint = "/api/speech/transcribe"
         headers = {"Content-Type": "audio/webm;codecs=opus", "Origin": BASE}
         response = client.post(endpoint, content=b"recording", headers=headers)
-        assert response.json() == {"text": "한국어 문장입니다."}
+        assert response.json()["text"] == "한국어 문장입니다."
+        assert response.json()["inferenceMs"] >= 0
         assert response.headers["cache-control"] == "no-store"
         assert client.post(endpoint, content=b"", headers=headers).status_code == 422
         assert client.post(endpoint, content=b"x" * (MAX_AUDIO_BYTES + 1), headers=headers).status_code == 413

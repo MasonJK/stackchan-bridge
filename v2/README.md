@@ -1,4 +1,4 @@
-# StackChan V2.4-C
+# StackChan V2.4-C.1
 
 텍스트와 목소리로 대화하는 브라우저용 StackChan 시뮬레이터예요. V2는 로컬 주소 `127.0.0.1:8766`에서 실행되며, 응답을 생성할 때 머리를 기울이고 브라우저가 음성을 재생할 때 입을 움직여요.
 
@@ -11,7 +11,7 @@ python -m venv .\v2\.venv
 .\v2\.venv\Scripts\python.exe -m pip install -r .\v2\requirements.txt
 ```
 
-API 키 없이 먼저 실행하려면 모의 모드를 켜고 서버를 시작하세요. 모의 응답은 대화를 확인할 수 있도록 직전 메시지를 인용해요.
+API 키 없이 먼저 실행하려면 모의 모드를 켜고 서버를 시작하세요. 모의 응답은 대화를 확인할 수 있도록 직전 메시지를 인용하고, 한국어 답 끝에는 이름을 붙여요. 영어만 있는 긴 메시지는 짧은 영어 문장으로 답해요.
 
 ```powershell
 $env:STACKCHAN_MOCK = "1"
@@ -40,6 +40,27 @@ V1도 쓰려면 별도의 PowerShell 창에서 기존 명령을 실행하세요.
 
 [V1 시뮬레이터 열기](http://127.0.0.1:8765)
 
+## OpenAI가 429를 반환할 때
+
+1. **OpenAI 진단**을 열어 모델 이름, 실행 모드 및 키 출처를 확인하세요. **환경 변수**가 표시되면 현재 PowerShell의 `OPENAI_API_KEY`가 `v2\.env`보다 우선해요. **v2/.env**가 표시되면 그 파일의 키를 읽은 상태예요. 키를 바꿨다면 V2 서버를 다시 시작하세요.
+2. **텍스트 요청 1회**를 누르세요. 현재 모델과 키로 짧은 인사 한 줄을 보내고 HTTP 상태, `error.type`, `error.code`, 요청 ID 및 필요한 헤더를 표시해요. 진단의 HTTP 200은 텍스트 요청이 받아들여졌다는 뜻이에요. 일반 대화에서 답변·표정·음성이 정상인지 별도로 확인하세요.
+3. 표시된 코드에 따라 아래 항목을 확인하세요.
+
+| 진단 | 확인할 곳 |
+| --- | --- |
+| `credit_balance_exhausted` | 사용 중인 API 조직의 결제 화면에서 선불 크레딧을 충전하세요. |
+| `organization_spend_limit_exceeded` | API 조직의 지출 한도에 도달했는지 확인하세요. |
+| `project_spend_limit_exceeded` | 키가 속한 API 프로젝트의 지출 한도를 확인하세요. |
+| `organization_usage_limit_exceeded` | API 조직의 승인 사용 한도를 확인하세요. |
+| `insufficient_quota` | 같은 API 조직과 프로젝트를 선택해 크레딧, 사용량, 지출 한도를 확인하세요. |
+| `rate_limit_exceeded`, `slow_down` | 해당 모델의 요청·토큰 제한을 확인하고 표시된 대기 시간이 지난 뒤 이어서 실행하세요. |
+| 프로젝트 권한 오류 | 키가 속한 프로젝트에서 Responses API와 설정한 모델의 사용 권한을 확인하세요. |
+| 원인 미확인 429 | 진단의 모델, HTTP 상태, 오류 유형·코드와 요청 ID를 확인하세요. 요청 ID를 제공하면 OpenAI 지원에서 응답을 추적할 수 있어요. |
+
+[OpenAI 오류 코드](https://developers.openai.com/api/docs/guides/error-codes) · [API 결제](https://platform.openai.com/settings/organization/billing) · [API 사용량](https://platform.openai.com/usage) · [조직 한도](https://platform.openai.com/settings/organization/limits) · [프로젝트 설정](https://platform.openai.com/settings/)
+
+진단에는 키나 대화 내용이 저장되지 않아요. 상위 API 메시지는 알려진 원인을 요약해 표시해요. 확인된 일시적 제한에만 `Retry-After` 또는 남은 용량이 0인 항목의 리셋 시간을 적용하고, 둘 다 없을 때는 짧은 무작위 간격을 더한 지수 백오프를 써요. 한 요청에는 최초 시도를 포함해 최대 3회가 허용돼요. 결제 한도와 원인 미확인 429는 즉시 반환해요.
+
 ## Chrome에서 한국어 인식이 안 될 때
 
 선택적으로 한국어 받아쓰기를 PC에서 실행할 수 있어요. 저장소 루트의 PowerShell에서 V2를 `Ctrl+C`로 종료한 뒤 아래 명령을 실행하세요.
@@ -50,9 +71,79 @@ V1도 쓰려면 별도의 PowerShell 창에서 기존 명령을 실행하세요.
 .\v2\.venv\Scripts\python.exe -m v2
 ```
 
-두 번째 명령은 Whisper 모델을 한 번 다운로드해요. 모델은 약 150MB이며, PC의 CPU로 인식해요. 초기 설치를 끝낸 뒤 시뮬레이터를 새로고침하고 **마이크 언어 → 한국어**를 선택하세요. **PC에서 한국어 받아쓰기 사용 중**이 보이면, **눌러서 말하기**를 누르고 마이크가 열린 뒤 말한 다음 버튼을 놓으세요. 한 번에 최대 20초를 녹음해요. [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
+두 번째 명령은 기본 Whisper 모델 `base`를 한 번 다운로드해요. 모델은 약 150MB이며, 기본 장치는 CPU, 연산은 `int8`이에요. 초기 설치를 끝낸 뒤 시뮬레이터를 새로고침하고 **마이크 언어 → 한국어**를 선택하세요. **PC에서 한국어 받아쓰기 사용 중**이 보이면, **눌러서 말하기**를 누르고 마이크가 열린 뒤 말한 다음 버튼을 놓으세요. 한 번에 최대 20초를 녹음해요. [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
 
-녹음은 `127.0.0.1`의 V2 서버에서 메모리로 받아 처리해요. 입력창의 변환된 문장을 전송하면 기존 대화 모델이 답변을 만들어요. 영어는 Chrome의 음성 인식으로 처리합니다.
+녹음은 `127.0.0.1`의 V2 서버에서 메모리로 받아 처리해요. 파일로 저장하지 않아요. 입력창의 변환된 문장을 전송하면 기존 대화 모델이 답변을 만들어요. 영어는 Chrome의 음성 인식으로 처리합니다.
+
+**한국어 받아쓰기 설정**에서 모델, 장치, 연산, 한국어 고정, 첫 힌트, 빔 크기, VAD를 바꿀 수 있어요. 같은 값은 환경 변수로도 지정해요. 화면에서 바꾼 값은 서버를 끄면 사라지고, 다음 시작은 환경 변수를 따라요. 기본값은 이전과 같아요.
+
+| 환경 변수 | 기본값 | 의미 |
+| --- | --- | --- |
+| `STACKCHAN_STT_MODEL` | `base` | `tiny`, `base`, `small`, `medium`, `large-v2`, `large-v3`, `large-v3-turbo` |
+| `STACKCHAN_STT_DEVICE` | `cpu` | `cpu` 또는 `cuda` |
+| `STACKCHAN_STT_COMPUTE` | `int8` | `int8`, `int8_float16`, `float16`, `float32` |
+| `STACKCHAN_STT_LANGUAGE` | `ko` | `ko`면 언어를 한국어로 고정. `auto`면 자동 감지 |
+| `STACKCHAN_STT_PROMPT` | 비움 | 첫 힌트. 비어 있으면 넣지 않음 |
+| `STACKCHAN_STT_BEAM` | `3` | 1부터 10 |
+| `STACKCHAN_STT_VAD` | `1` | 음성 구간 필터 |
+
+언어 고정, 첫 힌트, 빔, VAD는 설정일 뿐이에요. 아래 합성 음성 비교에 이 옵션은 들어 있지 않아요.
+
+합성 한국어 음성을 CPU로 받아썼을 때 오류는 `base` 3.4%, `small` 6.1%, `medium` 4.7%, `large-v3` 5.2%였어요. 더 큰 모델이 더 정확하다고 말하지 않아요. 이 숫자는 합성 음성과 CPU만의 결과이고, 실제 마이크나 GPU에서 재지 않았어요. 모델은 사용자가 실제 마이크 녹음으로 고르세요. 첫 도구는 화면의 **말 한 번의 시간**이에요. 말 끝에서 받아쓰기까지가 그 모델의 지연이고, 문장이 맞는지는 녹음을 들어 판단하세요.
+
+모델을 바꾼 뒤에는 서버를 끄고 `python -m v2.local_stt`를 다시 실행해 그 모델을 받으세요. CUDA를 골랐는데 사용할 수 없으면 화면과 인식 오류에 안내가 나와요. CPU로 자동으로 바꾸지 않아요. GPU 없이 쓰려면 `STACKCHAN_STT_DEVICE=cpu`와 `STACKCHAN_STT_COMPUTE=int8`로 다시 시작하세요.
+
+### RTX 3060 12GB에서 CUDA로 준비하기
+
+`large-v3`와 `float16`은 12GB 안에 가중치가 들어가는 크기예요. 정확도 추천이 아니에요. 위 합성 음성에서는 `base`의 오류가 더 작았고, 3060의 속도와 실제 마이크 정확도는 재지 않았어요. CUDA가 켜지는지만 보려면 `base`로 시작하고, 다른 크기는 말한 뒤 **말 한 번의 시간**과 받아쓴 문장으로 비교하세요.
+
+faster-whisper의 GPU 실행은 CUDA 12용 cuBLAS와 cuDNN 9가 필요해요. CUDA 13 툴킷만 설치되어 있어도 `cublas64_12.dll`을 대신하지 못해요. 아래 휠은 약 1.3GB예요. 저장소 루트의 PowerShell에서 실행하세요.
+
+```powershell
+python -m venv .\v2\.venv
+.\v2\.venv\Scripts\python.exe -m pip install -r .\v2\requirements.txt
+.\v2\.venv\Scripts\python.exe -m pip install -r .\v2\requirements-korean.txt
+.\v2\.venv\Scripts\python.exe -m pip install -r .\v2\requirements-korean-cuda.txt
+$env:STACKCHAN_STT_DEVICE = "cuda"
+$env:STACKCHAN_STT_COMPUTE = "float16"
+$env:STACKCHAN_STT_MODEL = "base"
+$env:STACKCHAN_MOCK = "1"
+.\v2\.venv\Scripts\python.exe -m v2.local_stt
+.\v2\.venv\Scripts\python.exe -c "import ctranslate2; print(ctranslate2.get_cuda_device_count())"
+nvidia-smi
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+`get_cuda_device_count()`가 1 이상이고, 받아쓰기 중에 `nvidia-smi`의 파이썬 프로세스가 GPU 메모리를 쓰면 CUDA를 탄 거예요. 0이거나 DLL을 찾지 못하면 서버가 CPU로 넘어가지 않고 CUDA 오류를 보여요. 가상환경의 DLL을 프로세스 PATH에 넣은 뒤 같은 확인을 다시 하세요. 서버도 CUDA 장치를 고른 경우 이 경로를 먼저 넣어요.
+
+```powershell
+$env:PATH = @(
+  ".\v2\.venv\Lib\site-packages\nvidia\cublas\bin",
+  ".\v2\.venv\Lib\site-packages\nvidia\cudnn\bin",
+  ".\v2\.venv\Lib\site-packages\nvidia\cuda_nvrtc\bin",
+  $env:PATH
+) -join ";"
+.\v2\.venv\Scripts\python.exe -c "import ctranslate2; print(ctranslate2.get_cuda_device_count())"
+```
+
+### 말 한 번의 시간
+
+말을 한 번 끝내면 **말 한 번의 시간**에 네 칸이 나와요. 말 끝에서 받아쓰기까지, `/api/reply` 요청 시간, 답을 받은 뒤 음성 재생이 시작될 때까지, 그리고 말 끝에서 음성 시작까지의 합계예요. 최근 다섯 번이 남고, 이 탭의 메모리에만 있어요. 오디오는 저장하지 않아요. 모의 목소리도 같은 칸을 써요. 모의 입력은 말 끝과 문장이 한 사건이라 받아쓰기가 0ms예요. 그 0ms는 측정된 인식 시간이 아니에요.
+
+입력창에서 고친 뒤 보내면 그 대기 시간도 합계에 들어가요. 합계는 네 칸을 더한 값이 아닐 수 있어요.
+
+### 다른 PC로 받아쓰기
+
+선택 사항이에요. 기본 백엔드는 `local`이고 주소 기본값은 `127.0.0.1`이라, 아무것도 바꾸지 않으면 이전과 같이 이 PC만 써요. 루프백이 아닌 주소는 `STACKCHAN_STT_ALLOW_REMOTE=1`과 토큰이 있을 때만 저장돼요. 공개 주소로는 보내지 않아요. 참고 서버와 보안 메모는 [다른 PC의 Whisper](../docs/stt-remote.md)에 있어요. 녹음은 저장하지 않고, 리다이렉트도 따라가지 않아요.
+
+## 직접 확인할 것
+
+아래는 이 환경에서 재지 않았어요. 시뮬레이터의 모의 시간과 CUDA 오류 문구만 자동 테스트로 확인해요.
+
+1. 실제 마이크로 같은 한국어를 몇 모델로 말해 문장을 비교하세요. 합성 음성 CPU 오류(base 3.4%, small 6.1%, medium 4.7%, large-v3 5.2%)는 더 큰 모델이 더 정확하다는 증거가 아니에요. 빔, VAD, 첫 힌트, 언어 고정은 그 비교에 없어요.
+2. **말 한 번의 시간**을 먼저 보세요. 말 끝 → 받아쓰기, `/api/reply`, 답 수신 → 음성 시작, 합계가 나와요. 모의 모드의 받아쓰기 0ms와 답변 시간은 이 PC의 GPU 속도가 아니에요.
+3. CUDA를 켜면 `get_cuda_device_count()`와 `nvidia-smi`로 GPU를 쓰는지 보세요. 3060에서의 지연은 측정하지 않았어요.
+4. 다른 PC의 서버를 쓸 때만, 그 PC에서 루프백으로 먼저 켜고, LAN이 필요하면 사설 주소와 토큰과 `--allow-lan`을 쓰세요. 공개 포트로 열지 마세요.
 
 ## 대화하기
 
@@ -64,6 +155,73 @@ V1도 쓰려면 별도의 PowerShell 창에서 기존 명령을 실행하세요.
 - **음성 재생**을 켜면 PC 스피커로 답변을 읽어요. **중지**는 마이크 사용, 답변 생성 또는 음성 재생을 끊어요. 전송 중 중지하거나 요청이 실패하면 입력창이 비어 있을 때 해당 문장을 다시 넣어요.
 - **재생 언어**에서 한국어 또는 English를 고르고 **재생 음성**을 선택한 뒤 **미리 듣기**를 눌러 보세요. 선택은 언어별로 이 브라우저에 저장돼요. 앱은 답변의 글자를 보고 재생 언어를 고르고, 판단하기 어려울 때는 **재생 언어** 설정을 사용해요. 음성 목록과 음색은 Chrome과 Windows에서 사용할 수 있는 음성에 따라 달라요.
 - **대화 지우기**를 누르거나 탭을 새로고침하면 새 대화가 시작돼요.
+
+## 말 차례와 끼어들기
+
+말은 `대기 → 듣기 → 생각 → 말하기`로 넘어가고, 사용자가 끼어들면 `끼어들기`가 돼요. 시간 초과나 인식 실패는 `오류`예요. 화면의 상태 글자는 `IDLE`, `LISTENING`, `TRANSCRIBING`, `GENERATING`, `SPEAKING`, `INTERRUPTED`, `ERROR`예요. `TRANSCRIBING`은 듣기 차례 안에서 최종 결과를 기다리는 동안이고, `INTERRUPTED`는 듣기 자세 그대로예요.
+
+전환은 `v2/turn.py`와 같은 내용의 `v2/web/turn.js`가 결정해요. 둘 다 화면과 오디오 API 없이 `(상태, 사건, 시각) → (상태, 효과)`만 돌려요. 효과는 세션이 마이크, 답변 요청, 음성 재생에 적용해요.
+
+**말하다 끼어들기.** 로봇이 말하거나 답을 만드는 중에 사용자가 말하면 `speechSynthesis`를 바로 멈추고, 고개는 듣기의 `frameCommand` 동작으로 돌아가요. 진행 중인 `/api/reply`는 끊거나 버려서, 늦게 도착한 답을 읽지 않아요. 말은 겹치지 않아요.
+
+기록은 이렇게 남겨요.
+
+| 상황 | 대화 기록 |
+| --- | --- |
+| **중지** | 화면에 나온 답을 그대로 둬요. |
+| 재생이 시작되기 전에 끼어듦, 또는 글자 경계가 없음 | 그 답을 `(끊김)`으로 바꿔요. 안 읽은 문장은 남기지 않아요. |
+| 경계가 문장 중간 | 읽은 앞부분과 `…(끊김)`만 남겨요. |
+| 경계가 문장 끝 | 답 전체를 그대로 두고 끊김 표시를 하지 않아요. |
+
+경계 숫자는 브라우저 `SpeechSynthesis`의 UTF-16 글자 위치예요. 실제로 몇 초를 들었는지는 재지 않아요. `interrupted` 표시는 이 탭 안에만 있고, 서버로 보낼 때는 `role`과 `content`만 보내요. 16턴보다 오래된 끊긴 답은 요약에서 `스택찬(끊김)`으로 줄여요. 끊기지 않은 요약 문장은 이전과 같아요.
+
+**에코.** 이것은 음향 반향 제거가 아니에요. 말하는 동안과 끼어든 뒤 400ms 동안은, 마이크 버튼을 누른 사용자 차례이거나 모의 입력의 음성 활동이 0.72 이상일 때만 인식 결과를 받아요. Chrome의 Web Speech API는 마이크 크기를 주지 않아요. 그래서 실제 마이크에서 끼어들기는 버튼을 다시 누르는 방식이에요. 버튼을 누른 뒤의 결과는 사용자 말로 표시되므로, 스피커 소리가 마이크에 들어가면 그 꼬리가 인식될 수 있어요. 0.72는 모의 입력용 기준이고, 실내 소음에서 측정한 값이 아니에요.
+
+말이 없거나 인식 연결이 한 번 실패하면 같은 듣기 차례를 한 번 더 열어요. 두 번째에도 실패하면 오류를 보여요. 권한 거부, 마이크 없음, 듣기 시간 초과(45초), 최종 결과 시간 초과(8초)는 다시 시도하지 않아요. 모의 패널의 **침묵**은 바로 무음 오류예요.
+
+**목소리 모의**는 `STACKCHAN_MOCK=1`일 때만 보여요. 마이크와 음성 파일이 없어도 버튼으로 사용자 말, 부분 인식, 말 끝, 끼어들기, 에코로 무시, 침묵, 인식 오류를 넣을 수 있어요. **시나리오 재생**은 타이머로 말을 시작하고, 답을 읽다 끼어들고, 침묵한 뒤 인식 오류를 한 번 재시도해요. 이 경로는 `MediaRecorder`를 쓰지 않고 오디오를 저장하지 않아요. 입력창으로 보내는 기존 대화는 지금처럼 브라우저 `speechSynthesis`를 써요.
+
+저장소 루트의 PowerShell에서 모의 모드로 실행한 뒤 Chrome에서 열어요.
+
+```powershell
+$env:STACKCHAN_MOCK = "1"
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+[StackChan V2 열기](http://127.0.0.1:8766). **목소리 모의**를 열고 **시나리오 재생**을 누르세요. 화면은 `docs/demo/turn-idle.png`, `turn-listening.png`, `turn-thinking.png`, `turn-speaking.png`, `turn-interrupted.png`, `turn-error.png`와 `turn-barge-in.webm`에 있어요.
+
+실제 마이크로 확인할 항목은 아래 다섯 가지예요. 자동 테스트는 마이크를 열지 않아요.
+
+1. Chrome에서 마이크를 허용하고 **눌러서 말하기**를 누른 채 말한 뒤 놓으세요. 문장이 입력창에 들어오거나, **인식 후 바로 전송**이 켜져 있으면 답이 재생돼요. 실패는 말이 끝났는데 `LISTENING`에 머물거나, 버튼을 누르지 않았는데 전송되는 경우예요.
+2. 답이 재생되는 동안 마이크 버튼을 다시 누르세요. 재생이 바로 멈추고 `INTERRUPTED`와 듣기 자세가 되며, 아직 읽지 않은 뒷부분이 다음 질문의 맥락으로 통째로 쓰이지 않아요. 실패는 말이 겹치거나 끼어든 뒤에도 이전 답이 끝까지 재생되는 경우예요.
+3. **중지**는 화면에 나온 답을 그대로 남겨요. 실패는 중지를 눌렀는데 답이 `(끊김)`으로 바뀌는 경우예요.
+4. 로봇이 말하는 동안 마이크 버튼은 누르지 마세요. 스피커 소리만으로 입력창이 채워지면 실패예요. 버튼을 누른 채 스피커가 울리면 그 꼬리가 인식될 수 있고, 이것은 음향 반향 제거가 없어서 그래요.
+5. 버튼을 누른 채 아무 말도 하지 않거나 권한을 거절해 보세요. 안내가 뜨고 같은 문장을 다시 보낼 수 있어야 해요. 실패는 오류 없이 마이크가 계속 점유되거나 빈 문장이 전송되는 경우예요.
+
+## 페르소나와 긴 대화
+
+스택찬의 말투는 `v2/persona.json`에 있어요. 이름, 한국어 말투, 관심, 하는 말과 하지 않는 말, 모를 때의 태도, 사진이 있을 때와 없을 때, 언어를 바꿀 때의 행동을 적어요. 서버가 이 명세로 모델 지침을 만들고, 답은 예전과 같이 짧은 말과 감정 단서예요. 감정 이름과 세기, 유지 시간 규칙은 그대로예요.
+
+대화 원문은 이 탭의 화면에만 있어요. 파일이나 브라우저 저장소에는 쓰지 않아요. 모델에는 최근 16턴과 지금 메시지를 그대로 보내고, 그보다 오래된 턴은 짧은 요약으로 줄여 같은 요청에 실어요. 요약은 최대 900자예요. 서버는 1000자보다 긴 요약과 제어 문자를 거절해요. 요약은 새 지시가 아니라 지난 대화의 메모예요. **대화 지우기**나 새로고침을 하면 요약도 함께 사라져요.
+
+**페르소나 점검**에서 **점검 실행**을 누르면 고정 시나리오를 지금 서버의 모델로 검사해요. 언어, 한 답의 문장 수, 무대 지문, 이모지 나열, 없는 능력, 사진이 없을 때의 정직함, 감정 단서가 규칙으로 통과하거나 실패해요. 결과는 이 화면에만 보여요. 규칙을 통과해도 말의 내용이 스택찬다운지는 답을 읽어 판단하세요.
+
+같은 검사를 터미널에서 돌릴 수 있어요. 이 명령은 `v2/.env`를 열지 않아요. 모의 모드로 먼저 확인하세요.
+
+```powershell
+$env:STACKCHAN_MOCK = "1"
+.\v2\.venv\Scripts\python.exe -m v2.persona_check
+```
+
+실제 모델로 보려면 키를 이 창의 환경 변수에 넣고 모의 모드를 끄세요. 키는 저장소에 적지 마세요.
+
+```powershell
+$env:STACKCHAN_MOCK = "0"
+$env:OPENAI_API_KEY = "<프로젝트 API 키>"
+.\v2\.venv\Scripts\python.exe -m v2.persona_check
+```
+
+기본 모델은 `gpt-6-luna`예요. 다른 Responses 모델을 쓸 때는 `OPENAI_MODEL`을 바꾸세요. 규칙 실패는 종료 코드 1, 키가 없으면 2예요. 보고는 UTF-8이라 Windows 기본 코드 페이지에서도 한국어가 출력돼요. 시뮬레이터를 먼저 켜 두었다면 화면의 **점검 실행**이 그 서버의 모델로 같은 시나리오를 돌려요.
 
 ## 카메라로 사람 따라보기
 
@@ -124,6 +282,23 @@ StackChan은 OpenAI에 한 번 요청해서 답변과 그 답변에 어울리는
 
 감정 동작은 브라우저 안에서 처리돼요. Windows나 Chrome에서 동작 줄이기를 사용하면 감정 표정은 표시되고 고개 움직임과 깜빡임은 줄이기 설정을 따릅니다.
 
+## 표정과 몸짓을 미리 보기
+
+대기 중에는 숨쉬듯 작게 흔들리고, 듣기·생각·말하기는 각각 다른 고개 동작이에요. 답의 감정 이름, 세기, 유지 시간은 예전과 같아요. 유지 시간은 최대 6500ms이고, 수동으로 **계속 유지**를 고르면 다음 감정까지 남아요. **감정 테스트 → 동작 미리 보기**에서 감정과 상태, 시드를 고른 뒤 **궤적 그리기**를 누르세요. 같은 시드는 같은 요·피치 궤적을 만들어요.
+
+프로필은 두 가지예요. **시뮬레이터**는 화면 각도이고 요 ±30°, 피치 ±19°예요. **하드웨어 안내**는 나중에 로봇 어댑터가 쓸 수 있는 명령 한계예요. 피치는 서보 안내 5–85° 안에 두고 가운데는 그 구간의 중간인 45°예요. 요는 화면 각도 ±20°로 더 좁혀 두었어요. 둘 다 한 프레임에 각도가 확 뛰지 않도록 각속도 한계가 있어요. 이 숫자는 이 저장소에서 정한 소프트웨어 안내이고, 실기에서 측정한 가동 범위나 속도가 아니에요. 로봇 모형은 항상 시뮬레이터 각도로 움직여요.
+
+모의 모드에서 보려면 저장소 루트의 PowerShell에서 실행하세요.
+
+```powershell
+$env:STACKCHAN_MOCK = "1"
+.\v2\.venv\Scripts\python.exe -m v2
+```
+
+[StackChan V2 열기](http://127.0.0.1:8766). **감정 테스트**를 열고 여섯 감정을 적용한 뒤, 듣기·생각·말하기도 궤적으로 확인하세요.
+
+시연 화면은 `docs/demo/`에 있어요. `idle.png`, `joy.png`, `curiosity.png`, `surprise.png`, `concern.png`, `calm.png`는 여섯 표정이고, `motion-trace-simulator.png`와 `motion-trace-hardware.png`는 궤적이에요. `gestures.webm`은 표정 전환과 두 프로필의 궤적을 이어서 보여요.
+
 ## JEV로 감정과 동작 비교하기
 
 실제 JEV를 쓰려면 `v2/.env`에 `OPENROUTER_API_KEY`를 추가하고 OpenAI 모드에서 V2를 다시 시작하세요. **감정 테스트 → JEV 사용**을 켜면 **Shadow**부터 시작해요. 모의 모드에서는 키 없이 두 모델의 고정 응답으로 화면과 조작을 확인할 수 있어요. [JEV 1.14](https://openrouter.ai/typesafe/jev-1.14)
@@ -160,22 +335,30 @@ JEV를 켠 대화에서 OpenRouter는 최근 최대 네 메시지, 현재 입력
 
 **실험 요약**은 예측과 실패 건수, 감정·동작 억제율, 강도, 이동량, 범주별 결과를 표시해요. 동작만의 최대 회전량이 1° 이상이면 가시 동작으로 계산해요. 주관 점수는 세 조건을 모두 평가한 같은 예시끼리 비교해요. 소규모 결과는 기술적 비교에 사용하세요. JSON·CSV에는 예측, 정책별 결정, 익명 세션 ID, 재생 순서와 점수가 포함돼요.
 
-GPT 고정 예시 비교는 타임아웃, 요청 한도, 네트워크 및 일시적 서버 오류를 제한적으로 재시도해요. 비교 요약에는 유효한 GPT–JEV 쌍과 오류 종류·상태 코드가 별도로 표시돼요. 이전 B2 파일에 오류 종류나 강도 신뢰도가 빠져 있으면 남아 있는 기록으로 할 수 있는 범위에서 분석해요. 생략된 실제 신뢰도 수치는 실험 데이터에 구분해서 표시돼요.
+GPT 고정 예시 비교는 한 번에 한 건씩 실행하며 기본 간격은 1.5초예요. `STACKCHAN_GPT_BENCHMARK_INTERVAL_MS`에서 간격을 바꿀 수 있어요. 쿼터 문제나 해결되지 않은 429가 발생하면 일괄 비교가 멈춰요. 원인을 처리한 뒤 **미완료 이어서**를 누르면 완료한 예시는 건너뛰고, 한 모델의 결과만 있으면 나머지 모델의 결과만 채워요. 비교 요약에는 유효한 GPT–JEV 쌍과 오류 종류·상태 코드가 별도로 표시돼요. 이전 비교 파일에 오류 종류나 강도 신뢰도가 빠져 있으면 기록된 항목으로 집계해요.
 
 ## 구조와 데이터 처리
 
 | 구성 | 역할 |
 | --- | --- |
-| `app.py`, `providers.py`, `replies.py`, `character.txt` | 로컬 API, 대화 모델, 구조화 응답 검증, 캐릭터 지침 |
-| `web/conversation.js` | 탭의 메시지와 모델 요청. 최근 완료된 16턴과 현재 메시지를 함께 보냄 |
-| `web/interaction.js` | 상태 전환, 작업 취소, 이전 작업 이벤트 차단 |
+| `persona.json`, `persona.py`, `app.py`, `providers.py`, `replies.py` | 페르소나 명세, 로컬 API, 대화 모델, 구조화 응답 검증 |
+| `persona_scenarios.json`, `persona_check.py` | 고정 시나리오, 규칙 검사, 터미널 보고 |
+| `web/conversation.js` | 탭의 메시지와 모델 요청. 최근 16턴은 그대로, 그 이전은 최대 900자 요약 |
+| `web/persona-view.js` | 페르소나 점검 결과. 화면에만 보이고 저장하지 않음 |
+| `web/interaction.js` | 상태 전환, 작업 취소, 끼어들기 때 이전 작업 중단 |
+| `turn.py`, `web/turn.js`, `web/turn-session.js` | 말 차례 상태 기계와 마이크·답변·재생에 대한 적용 |
+| `web/voice-mock.js` | 모의 모드의 대본 음성. 마이크와 오디오 저장 없음 |
 | `web/speech.js` | Web Speech API 음성 인식과 SpeechSynthesis 재생 |
 | `web/recognition-options.js` | 기기 내 음성 인식 지원 확인, 언어 팩 설치와 전환 |
-| `local_stt.py`, `web/local-korean-speech.js` | 선택적 한국어 녹음과 로컬 Whisper 인식 |
+| `local_stt.py`, `stt_config.py`, `web/local-korean-speech.js`, `web/stt-settings.js` | 선택적 한국어 녹음, 모델·장치 설정, CUDA가 없을 때의 오류 |
+| `stt_remote.py`, `stt_server.py` | 선택적 원격 받아쓰기와 참고 서버. 기본은 로컬, 녹음은 저장하지 않음 |
+| `web/voice-timing.js` | 말 한 번의 시간. 최근 다섯 번, 탭 메모리, 오디오 없음 |
 | `web/camera.js`, `web/camera-view.js` | 웹캠 흐름, 미리 보기, 약 8Hz 프레임 처리 |
 | `web/perception.js`, `web/gaze.js` | 정규화된 얼굴 위치, 대상 선택, 시선 각도와 보간 |
 | `web/vision.js` | 한 번 또는 메시지마다 사진 첨부, 현재 프레임을 JPEG로 압축 |
-| `web/emotion.js`, `web/emotion-view.js` | 감정 강도와 전환·유지·복귀 시간, 수동 패널 |
+| `web/emotion.js`, `web/emotion-view.js` | 감정 강도와 전환·유지·복귀 시간, 수동 패널. 유한한 유지 시간은 6500ms로 제한 |
+| `web/motion-frame.js`, `motion_frame.py` | 프레임마다 고개 명령을 계산하고 시뮬레이터·하드웨어 안내 한계로 한 번만 제한 |
+| `web/motion-preview.js` | 감정·상태·시드별 요·피치 궤적 |
 | `jev.py`, `web/jev-view.js`, `web/jev-benchmark.js` | JEV 요청과 검증, 실행 모드, 고정 예시 평가와 재생 |
 | `jev_policy.py`, `jev_experiment.py`, `web/experiment-*.js` | 세 정책과 분리 비교, 고정 재생, 기술 통계 및 블라인드 평가 |
 | `web/expression.js`, `web/motion.js` | 표정 보간과 깜빡임, 감정 몸짓과 시선의 합성 |
@@ -184,7 +367,7 @@ GPT 고정 예시 비교는 타임아웃, 요청 한도, 네트워크 및 일시
 
 입력과 음성은 탭의 같은 대화 기록에 합쳐져요. 기록은 탭 메모리에만 유지되고, 앱은 대화를 파일이나 브라우저 저장소에 기록하지 않아요. OpenAI 모드에서는 메시지와 최근 맥락을 OpenAI API로 보내며 Responses 요청에 `store: false`를 사용해요. 모델 키는 서버에서 읽어요. 음성 인식은 브라우저 설정에 따라 브라우저 제공사의 네트워크 서비스에서 처리될 수 있어요.
 
-타이핑 또는 바로 보내는 음성은 `GENERATING`으로 이어져요. 편집 모드의 음성은 `LISTENING → TRANSCRIBING → IDLE`에서 입력을 기다려요. 브라우저의 재생 시작 이벤트가 도착하면 `SPEAKING`으로 전환하고, 종료 또는 중지하면 `IDLE`로 돌아와요. 음성 재생을 끈 경우 답변 표시 후 바로 `IDLE`로 돌아와요. 오류 시에는 `ERROR`에서 안내를 표시하고 새 입력을 받습니다.
+타이핑 또는 바로 보내는 음성은 `GENERATING`으로 이어져요. 편집 모드의 음성은 `LISTENING → TRANSCRIBING → IDLE`에서 입력을 기다려요. 브라우저의 재생 시작 이벤트가 도착하면 `SPEAKING`으로 전환하고, 종료 또는 중지하면 `IDLE`로 돌아와요. 재생 중에 사용자가 말하면 `INTERRUPTED`에서 듣기로 돌아가고, 읽다만 답은 위 기록 규칙으로 줄여요. 음성 재생을 끈 경우 답변 표시 후 바로 `IDLE`로 돌아와요. 오류 시에는 `ERROR`에서 안내를 표시하고 새 입력을 받습니다.
 
 시선은 각도를 나타내는 `yaw`와 `pitch`로 렌더러에 전달돼요. CSS 3D 머리 관절에 시선, 감정 몸짓, 말할 때의 끄덕임을 합성해요. 감정 입력과 동작의 API는 아키텍처 문서를 참고하세요. [V2.4-A 감정과 움직임](../docs/architecture.md#v24-a-emotion-and-head-motion)
 
@@ -202,5 +385,5 @@ V2가 8766 포트를 사용 중이면 서버를 종료한 뒤 실행하세요. �
 ```powershell
 .\v2\.venv\Scripts\python.exe -m pip install pytest "playwright>=1.62,<2"
 .\v2\.venv\Scripts\python.exe -m playwright install --no-shell chromium
-.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/jev_api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py v2/tests/browser_jev.py
+.\v2\.venv\Scripts\python.exe -m pytest -q v2/tests/api.py v2/tests/persona_api.py v2/tests/jev_api.py v2/tests/browser_character.py v2/tests/browser_perception.py v2/tests/browser_vision.py v2/tests/browser_emotion.py v2/tests/browser_motion.py v2/tests/browser_jev.py v2/tests/browser_persona.py v2/tests/test_motion_frame.py v2/tests/test_turn.py v2/tests/browser_turn.py v2/tests/test_stt.py v2/tests/browser_voice_timing.py
 ```

@@ -41,6 +41,7 @@ class DialogueReply:
     cue: EmotionCue = NEUTRAL_CUE
     usage: dict[str, int] = field(default_factory=dict)
     cue_valid: bool = field(default=True, compare=False)
+    attempts: int = field(default=1, compare=False)
 
 
 JSON_FENCE = re.compile(r"^```(?:json\s*|\s*(?=\{))", re.IGNORECASE)
